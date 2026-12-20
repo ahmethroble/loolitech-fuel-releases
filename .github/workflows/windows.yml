@@ -1,0 +1,69 @@
+name: Windows installer verification
+on:
+  push:
+    branches: [verify/0.1.24]
+permissions: {}
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - name: Install and start both releases, upgrade database and check files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONUTF8 = '1'
+          $env:PYTHONNOUSERSITE = '1'
+          $env:PYTHONPYCACHEPREFIX = "$env:RUNNER_TEMP\pycache"
+          $root = "$env:LOCALAPPDATA\com.loolitech.fuel\bundle"
+          $data = "$env:LOCALAPPDATA\LooliTech Fuel Station"
+          $pg = "$root\runtime\pgsql\bin"
+          $db = "$env:RUNNER_TEMP\scratch"
+          $env:PGHOST = '127.0.0.1'
+          $env:PGPORT = '56565'
+          $env:PGUSER = 'odoo'
+          foreach ($v in '0.1.23','0.1.24') {
+            $name = "LooliTech-Fuel-$v-Windows-x64-Setup.exe"
+            curl.exe -fLsS --retry 3 "https://github.com/ahmethroble/loolitech-fuel-releases/releases/download/loolitech-fuel-v$v/$name" -o $name
+            $hash = if ($v -eq '0.1.23') { 'f8af91f0189b8274e9b3d83966c198b3f51a9e5f23dfa757ae1b7173bca1aa8c' } else { 'd1e82cb4a44134ce049283fcb02238a70557393bc8727b389855632e696614b8' }
+            if ((Get-FileHash $name).Hash -ne $hash) { throw 'Unexpected download' }
+            $setup = Start-Process ".\$name" -ArgumentList '/S' -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Install exit $($setup.ExitCode)" }
+            $dir = "$env:ProgramFiles\LooliTech Fuel"
+            $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -NotMatch 'uninstall' | Select-Object -First 1
+            Write-Host "Installed $($exe.Name) $($exe.VersionInfo.ProductVersion)"
+            if ($exe.VersionInfo.ProductVersion -notlike "$v*") { throw 'Wrong app version' }
+            if ($v -eq '0.1.24' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne 'ce64c6af5ad41199301f255a5486ff83f7ddc3c845c21f51561f830cd283b2bb') { throw 'Wrong runtime' }
+            $app = Start-Process $exe.FullName -PassThru
+            for ($i=0; $i -lt 180; $i++) {
+              if ($app.HasExited) { throw "App exited $($app.ExitCode)" }
+              if ((Test-Path "$root\.unpacked") -and (Get-Content "$root\.unpacked") -like "$v *") { break }
+              Start-Sleep 2
+            }
+            Start-Sleep 6
+            $app.Refresh()
+            if ($i -ge 180 -or $app.HasExited -or !$app.MainWindowHandle.ToInt64()) { throw 'App did not open and unpack' }
+            Write-Host "App window opened and runtime unpacked for $v"
+            Stop-Process -Id $app.Id -Force
+            Start-Sleep 3
+            if ($v -eq '0.1.23') {
+              New-Item -ItemType Directory -Force $data | Out-Null
+              Set-Content "$data\verification.txt" 'retained'
+              & "$pg\initdb.exe" -D $db -U odoo -A trust -E UTF8
+              if ($LASTEXITCODE) { throw 'initdb failed' }
+            } elseif ((Get-Content "$data\verification.txt") -ne 'retained') { throw 'Station folder lost' }
+            & "$pg\pg_ctl.exe" -D $db -l "$db\pg.log" -o "-p 56565 -h 127.0.0.1" -w start
+            if ($LASTEXITCODE) { throw 'PostgreSQL start failed' }
+            try {
+              $flag = if ($v -eq '0.1.23') { '-i' } else { '-u' }
+              if ($flag -eq '-i') { & "$pg\psql.exe" -d postgres -c "CREATE DATABASE fuelcheck" }
+              Push-Location "$root\runtime\odoo"
+              & "$root\runtime\python\python.exe" odoo-bin server --no-http --stop-after-init --without-demo --db_host=127.0.0.1 --db_port=56565 --db_user=odoo -d fuelcheck "--data-dir=$db-odoo" "--addons-path=$root\runtime\odoo\odoo\addons,$root\addons" $flag fuel_station,station_desk_brand,fuel_station_purchase,fuel_station_account --log-level=warn
+              if ($LASTEXITCODE) { throw 'Odoo failed' }
+              Pop-Location
+              $version = & "$pg\psql.exe" -d fuelcheck -Atc "select latest_version from ir_module_module where name='fuel_station' and state='installed'"
+              Write-Host "Station module $version"
+              if ($v -eq '0.1.23' -and $version -ne '19.0.9.97.0') { throw 'Old module missing' }
+              if ($v -eq '0.1.24' -and $version -ne '19.0.9.101.0') { throw 'Migration failed' }
+            } finally { & "$pg\pg_ctl.exe" -D $db -w stop }
+          }
