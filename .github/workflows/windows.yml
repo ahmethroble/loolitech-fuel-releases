@@ -1,7 +1,7 @@
 name: Windows installer verification
 on:
   push:
-    branches: [verify/0.1.28]
+    branches: [verify/0.1.29]
 permissions: {}
 jobs:
   installer:
@@ -22,13 +22,13 @@ jobs:
           $env:PGHOST = '127.0.0.1'
           $env:PGPORT = '56565'
           $env:PGUSER = 'odoo'
-          foreach ($v in '0.1.27','0.1.28') {
+          foreach ($v in '0.1.28','0.1.29') {
             $name = "LooliTech-Fuel-$v-Windows-x64-Setup.exe"
             curl.exe -fLsS --retry 3 "https://github.com/ahmethroble/loolitech-fuel-releases/releases/download/loolitech-fuel-v$v/$name" -o $name
-            $hash = if ($v -eq '0.1.27') { '3e20cf4c0ccb307ac7afd804cb851afa4ce803a98b17ec747e3311b5e0231105' } else { '2a38ecc9f3261a414f92169e72becca8363a5b057e26047e9b214f98d100f810' }
+            $hash = if ($v -eq '0.1.28') { '2a38ecc9f3261a414f92169e72becca8363a5b057e26047e9b214f98d100f810' } else { 'c7f7ce8a6f4dd40cbb5872db355fd4ac4b386c91c11c1143abf2498247358209' }
             if ((Get-FileHash $name).Hash -ne $hash) { throw 'Unexpected download' }
-            if ($v -eq '0.1.28') {
-              # 0.1.28: started from a standard account, the installer must not write anything itself. It asks
+            if ($v -eq '0.1.29') {
+              # 0.1.29: started from a standard account, the installer must not write anything itself. It asks
               # Windows to run it as administrator (UAC) or, when Windows refuses, stops with a message.
               $lua = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
               Write-Host "User Account Control EnableLUA=$lua"
@@ -63,7 +63,7 @@ jobs:
             $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -NotMatch 'uninstall' | Select-Object -First 1
             Write-Host "Installed $($exe.Name) $($exe.VersionInfo.ProductVersion)"
             if ($exe.VersionInfo.ProductVersion -notlike "$v*") { throw 'Wrong app version' }
-            if ($v -eq '0.1.28' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne 'b44db2436b0c03741936710b2ffc1dc92946f158b6b77f3906711fe2aee3eac3') { throw 'Wrong runtime' }
+            if ($v -eq '0.1.29' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne 'da0641abdcb4ed26cbdf5afc4dcca78b7ab1f88d1515d6f8bcaa5fe39f606836') { throw 'Wrong runtime' }
             $app = Start-Process $exe.FullName -PassThru
             for ($i=0; $i -lt 180; $i++) {
               if ($app.HasExited) { throw "App exited $($app.ExitCode)" }
@@ -76,7 +76,7 @@ jobs:
             Write-Host "App window opened and runtime unpacked for $v"
             Stop-Process -Id $app.Id -Force
             Start-Sleep 3
-            if ($v -eq '0.1.27') {
+            if ($v -eq '0.1.28') {
               New-Item -ItemType Directory -Force $data | Out-Null
               Set-Content "$data\verification.txt" 'retained'
               & "$pg\initdb.exe" -D $db -U odoo -A trust -E UTF8
@@ -85,7 +85,7 @@ jobs:
             & "$pg\pg_ctl.exe" -D $db -l "$db\pg.log" -o "-p 56565 -h 127.0.0.1" -w start
             if ($LASTEXITCODE) { throw 'PostgreSQL start failed' }
             try {
-              $flag = if ($v -eq '0.1.27') { '-i' } else { '-u' }
+              $flag = if ($v -eq '0.1.28') { '-i' } else { '-u' }
               if ($flag -eq '-i') { & "$pg\psql.exe" -d postgres -c "CREATE DATABASE fuelcheck" }
               Push-Location "$root\runtime\odoo"
               & "$root\runtime\python\python.exe" odoo-bin server --no-http --stop-after-init --without-demo --db_host=127.0.0.1 --db_port=56565 --db_user=odoo -d fuelcheck "--data-dir=$db-odoo" "--addons-path=$root\runtime\odoo\odoo\addons,$root\addons" $flag fuel_station,station_desk_brand,fuel_station_purchase,fuel_station_account --log-level=warn
@@ -93,11 +93,11 @@ jobs:
               Pop-Location
               $version = & "$pg\psql.exe" -d fuelcheck -Atc "select latest_version from ir_module_module where name='fuel_station' and state='installed'"
               Write-Host "Station module $version"
-              if ($v -eq '0.1.27' -and $version -ne '19.0.9.107.0') { throw 'Old module missing' }
-              if ($v -eq '0.1.28' -and $version -ne '19.0.9.107.0') { throw 'Module changed' }
-              if ($v -eq '0.1.28') {
-                $schema = & "$pg\psql.exe" -d fuelcheck -Atc "select count(*) from information_schema.columns where table_name='fuel_short_debt' and column_name='reversal_reason'"
-                if ($schema -ne '1') { throw 'Missing reversal history column' }
+              if ($v -eq '0.1.28' -and $version -ne '19.0.9.107.0') { throw 'Old module missing' }
+              if ($v -eq '0.1.29' -and $version -ne '19.0.9.111.0') { throw 'Module changed' }
+              if ($v -eq '0.1.29') {
+                $schema = & "$pg\psql.exe" -d fuelcheck -Atc "select count(*) from information_schema.columns where (table_name,column_name) in (('fuel_short_debt','reversal_reason'),('fuel_owner_correction','reversed_at'),('fuel_session','money_note_due'))"
+                if ($schema -ne '3') { throw 'Missing reversal history column' }
                 Write-Host "Reversal history schema verified"
               }
             } finally { & "$pg\pg_ctl.exe" -D $db -w stop }
