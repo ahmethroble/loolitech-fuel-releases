@@ -1,7 +1,7 @@
 name: Windows installer verification
 on:
   push:
-    branches: [verify/0.1.32]
+    branches: [verify/0.1.33]
 permissions: {}
 jobs:
   installer:
@@ -46,12 +46,12 @@ jobs:
           $env:PGHOST = '127.0.0.1'
           $env:PGPORT = '56565'
           $env:PGUSER = 'odoo'
-          foreach ($v in '0.1.31','0.1.32') {
+          foreach ($v in '0.1.31','0.1.33') {
             $name = "LooliTech-Fuel-$v-Windows-x64-Setup.exe"
             curl.exe -fLsS --retry 3 "https://github.com/ahmethroble/loolitech-fuel-releases/releases/download/loolitech-fuel-v$v/$name" -o $name
-            $hash = if ($v -eq '0.1.31') { '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72' } else { 'c573d712a0f6586d199e723c1fd6441df197aa33a546b07cd17d50ed5c085ad2' }
+            $hash = if ($v -eq '0.1.31') { '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72' } else { '9092f726b56241e207ebd8d0727a3533fb41bea577ed50d67790284b91a6cdac' }
             if ((Get-FileHash $name).Hash -ne $hash) { throw 'Unexpected download' }
-            if ($v -eq '0.1.32') {
+            if ($v -eq '0.1.33') {
               # Started from a standard account, the installer must not write anything itself. It asks
               # Windows to run it as administrator (UAC) or, when Windows refuses, stops with a message.
               $lua = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
@@ -87,7 +87,7 @@ jobs:
             $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -NotMatch 'uninstall' | Select-Object -First 1
             Write-Host "Installed $($exe.Name) $($exe.VersionInfo.ProductVersion)"
             if ($exe.VersionInfo.ProductVersion -notlike "$v*") { throw 'Wrong app version' }
-            if ($v -eq '0.1.32' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne '754b86821e1e40352a5f5255e0b6c03101c23a2d9ece6eb6836dafe1ea34a7e9') { throw 'Wrong runtime' }
+            if ($v -eq '0.1.33' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne '95e0397804c8531333598b0bb90a5103731d63a846da7f4c1bcc1e91c3bd64c4') { throw 'Wrong runtime' }
             $app = Start-Process $exe.FullName -PassThru
             for ($i=0; $i -lt 180; $i++) {
               if ($app.HasExited) { throw "App exited $($app.ExitCode)" }
@@ -118,7 +118,7 @@ jobs:
               $version = & "$pg\psql.exe" -d fuelcheck -Atc "select latest_version from ir_module_module where name='fuel_station' and state='installed'"
               Write-Host "Station module $version"
               if ($v -eq '0.1.31' -and $version -ne '19.0.9.114.0') { throw 'Old module missing' }
-              if ($v -eq '0.1.32' -and $version -ne '19.0.9.116.0') { throw 'Module changed' }
+              if ($v -eq '0.1.33' -and $version -ne '19.0.9.116.0') { throw 'Module changed' }
               if ($v -eq '0.1.31') {
                 # A one-time station expense and its payment, recorded by the old version, must be the same after the update.
                 Push-Location "$root\runtime\odoo"
@@ -165,11 +165,19 @@ jobs:
           path: ${{ runner.temp }}/*.pdf
           retention-days: 3
   reopen:
+    name: reopen (${{ matrix.pc }})
     runs-on: windows-2022
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # An ordinary station PC, and one where another program made PostgreSQL settings for the whole computer.
+        pc: [ordinary PC, PC with PostgreSQL settings]
     steps:
       - name: Update as the app does and see LooliTech Fuel open again
         shell: pwsh
+        env:
+          PC: ${{ matrix.pc }}
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PYTHONUTF8 = '1'
@@ -239,11 +247,18 @@ jobs:
             throw "${what}: the station did not answer"
           }
           function Sql($sql) {
+            $kept = $env:PGPASSWORD
             $env:PGPASSWORD = (Get-Content "$data\db-password" -Raw).Trim()
             & "$pg\psql.exe" -h 127.0.0.1 -p (Conf 'db_port') -U odoo -d loolitech_fuel -v ON_ERROR_STOP=1 -Atc $sql
             $failed = $LASTEXITCODE
-            Remove-Item Env:PGPASSWORD
+            if ($kept) { $env:PGPASSWORD = $kept } else { Remove-Item Env:PGPASSWORD }
             if ($failed) { throw "SQL failed: $sql" }
+          }
+          # The desktop starts the app after an update and hands on the computer's settings: start it anew after a change.
+          function NewDesktop {
+            Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+            for ($i = 0; $i -lt 15 -and [Win]::GetShellWindow() -eq [IntPtr]::Zero; $i++) { Start-Sleep 1 }
           }
           function CloseApp {
             # The app ends every program it started when it ends (one job object).
@@ -279,8 +294,8 @@ jobs:
           }
           try {
             $u = 'https://github.com/ahmethroble/loolitech-fuel-releases/releases/download'
-            $hash = @{ '0.1.31' = '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72'; '0.1.32' = 'c573d712a0f6586d199e723c1fd6441df197aa33a546b07cd17d50ed5c085ad2' }
-            foreach ($v in '0.1.31', '0.1.32') {
+            $hash = @{ '0.1.31' = '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72'; '0.1.33' = '9092f726b56241e207ebd8d0727a3533fb41bea577ed50d67790284b91a6cdac' }
+            foreach ($v in '0.1.31', '0.1.33') {
               $name = "LooliTech-Fuel-$v-Windows-x64-Setup.exe"
               curl.exe -fLsS --retry 3 "$u/loolitech-fuel-v$v/$name" -o $name
               if ((Get-FileHash $name).Hash -ne $hash[$v]) { throw "Unexpected download $v" }
@@ -297,8 +312,7 @@ jobs:
             foreach ($where in 'Process', 'User', 'Machine') {
               if (@([Environment]::GetEnvironmentVariables($where).Keys) -match '^PG') { throw "PostgreSQL settings left ($where)" }
             }
-            Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
-            for ($i = 0; $i -lt 15 -and [Win]::GetShellWindow() -eq [IntPtr]::Zero; $i++) { Start-Sleep 1 }
+            NewDesktop
             # The installer opens the app through the signed-in person's desktop.
             if ([Win]::GetShellWindow() -eq [IntPtr]::Zero) { Say 'no Windows desktop yet: starting it'; Start-Process explorer.exe; Start-Sleep 10 }
             Say "Windows desktop: $([Win]::GetShellWindow() -ne [IntPtr]::Zero)"
@@ -343,9 +357,33 @@ jobs:
             if ((State) -ne 'hidden') { throw "The old fault does not show here (the app is $(State)), so this check proves nothing" }
             Say 'installer of 0.1.31: the app came back hidden. This is the fault that was reported'
 
-            # 3. The same with the installer of 0.1.32: the update stations will do from 0.1.31.
-            Update '0.1.32' '/P /UPDATE /R /ARGS --background' $false
+            if ($env:PC -match 'PostgreSQL') {
+              # What GitHub's machine had, and a port: from here on, also for the desktop. 0.1.31 cannot start its station then.
+              CloseApp
+              Start-Sleep 3
+              foreach ($where in 'Machine', 'Process') {
+                foreach ($pair in 'PGUSER=postgres', 'PGPASSWORD=root', 'PGPORT=5432', 'ODOO_HTTP_PORT=9') {
+                  $key, $value = $pair -split '='
+                  [Environment]::SetEnvironmentVariable($key, $value, $where)
+                }
+              }
+              NewDesktop
+              Say "settings of another program: PGUSER=$([Environment]::GetEnvironmentVariable('PGUSER', 'Machine')) PGPORT=$env:PGPORT ODOO_HTTP_PORT=$env:ODOO_HTTP_PORT"
+              Start-Process $exe -ArgumentList '--background'
+              $why = 'security risk'
+              $end = (Get-Date).AddSeconds(120)
+              while (!("$(Get-Content "$data\logs\odoo.log" -Raw)" -match $why) -and (Get-Date) -lt $end) { Start-Sleep 1 }
+              if (!("$(Get-Content "$data\logs\odoo.log" -Raw)" -match $why)) { throw '0.1.31 does not show the fault with these settings, so this check proves nothing' }
+              $answers = $false
+              try { $answers = (Invoke-WebRequest "http://127.0.0.1:$(Conf 'http_port')/web/login" -TimeoutSec 10).StatusCode -eq 200 } catch { }
+              if ($answers) { throw '0.1.31 started all the same, so this check proves nothing' }
+              Say '0.1.31 with these settings: the station does not start. This is the fault that was found'
+            }
+
+            # 3. The same with the installer of 0.1.33: the update stations will do from 0.1.31.
+            Update '0.1.33' '/P /UPDATE /R /ARGS --background' $false
             OneWindow 'update from 0.1.31'
+            if ((Get-Item $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.33') { throw 'Not the new version' }
             WaitStation 'update from 0.1.31' 400
             $now = Sql $module
             if ($now -ne '19.0.9.116.0') { throw "Station not updated: $now" }
@@ -354,16 +392,27 @@ jobs:
             Shot 'after-update'
 
             # 4. Later updates: the installer cannot open the app itself, so the waiting copy must.
-            Update '0.1.32' '/S /UPDATE' $true
+            Update '0.1.33' '/S /UPDATE' $true
             OneWindow 'installer did not open the app'
             WaitStation 'installer did not open the app' 240
 
             # 5. Later updates: the installer opens it; the waiting copy must not open a second one.
-            Update '0.1.32' '/P /UPDATE /R /ARGS' $true
+            Update '0.1.33' '/P /UPDATE /R /ARGS' $true
             OneWindow 'installer opened the app'
             WaitStation 'installer opened the app' 240
             if (Get-Process after-update -ErrorAction SilentlyContinue) { throw 'The waiting copy still runs' }
             Say 'the waiting copy has ended'
+
+            if ($env:PC -match 'PostgreSQL') {
+              # Started from here, so with these settings for certain.
+              CloseApp
+              Start-Sleep 3
+              if ("$env:PGUSER $env:PGPASSWORD $env:PGPORT $env:ODOO_HTTP_PORT" -ne 'postgres root 5432 9') { throw 'The settings are gone' }
+              Start-Process $exe
+              OneWindow 'started with these settings'
+              WaitStation 'started with these settings' 240
+              if ((Sql "select value from ir_config_parameter where key='check.kept'") -ne 'yes') { throw 'Station data lost' }
+            }
 
             # 6. The updater's folders (360 MB each) are removed about 90 seconds after the start.
             for ($i = 0; $i -lt 130 -and (Get-ChildItem $env:TEMP -Directory -Filter 'LooliTech Fuel-*-updater-*'); $i++) { Start-Sleep 1 }
@@ -382,6 +431,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screens
+          name: screens ${{ matrix.pc }}
           path: ${{ runner.temp }}/shots/*.png
           retention-days: 3
