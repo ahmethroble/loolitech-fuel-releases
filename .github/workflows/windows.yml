@@ -13,13 +13,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $pdfcheck = @'
-          import sys
+          import os, sys
           admin = env.ref('base.user_admin')
           R = env['ir.actions.report'].with_user(admin).with_context(lang='en_US')
           wizard = env['fuel.profit.loss.wizard'].with_user(admin).create({'date_from': '2026-12-01', 'date_to': '2026-12-31'})
           for name, ids, data in (('fuel_station.action_report_profit_loss', wizard.ids, {'date_from': '2026-12-01', 'date_to': '2026-12-31'}),
                                   ('fuel_station.action_report_balance_summary', env['fuel.customer'].with_user(admin).search([]).ids, None)):
               pdf, kind = R._render_qweb_pdf(name, ids, data=data)
+              open(os.path.join(os.environ['RUNNER_TEMP'], name.split('.')[1] + '.pdf'), 'wb').write(pdf)
               print('PDF CHECK', name.split('.')[1], kind, pdf[:5], len(pdf))
               if kind != 'pdf' or pdf[:5] != b'%PDF-' or len(pdf) < 5000: sys.exit('PDF FAILED')
           print('PDF CHECK OK')
@@ -116,7 +117,8 @@ jobs:
                 if ("$paid" -ne '25|295000|2026-12-01|25' -and "$paid" -ne '25.00|295000|2026-12-01|25.00') { throw "Old expense changed: $paid" }
                 Write-Host "Old station expense kept with one payment: $paid"
                 # The web pages and real PDF files, with the PDF program the app carries.
-                & "$pg\psql.exe" -d fuelcheck -c "INSERT INTO ir_config_parameter (key,value) VALUES ('report.url','http://127.0.0.1:18069')"
+                & "$pg\psql.exe" -d fuelcheck -c "INSERT INTO ir_config_parameter (key,value) VALUES ('report.url','http://127.0.0.1:18069') ON CONFLICT (key) DO UPDATE SET value=excluded.value"
+                if ($LASTEXITCODE) { throw 'Report address not saved' }
                 $env:PATH = "$root\runtime\wkhtmltopdf;$env:PATH"
                 $common = @("--db_host=127.0.0.1","--db_port=56565","--db_user=odoo","-d","fuelcheck","`"--data-dir=$db-odoo`"","`"--addons-path=$root\runtime\odoo\odoo\addons,$root\addons`"","--log-level=warn")
                 $web = Start-Process "$root\runtime\python\python.exe" -ArgumentList (@("odoo-bin","server","--http-interface=127.0.0.1","--http-port=18069","--max-cron-threads=0") + $common) -WorkingDirectory "$root\runtime\odoo" -PassThru -NoNewWindow
@@ -131,11 +133,19 @@ jobs:
                   if ($style.Content.Length -lt 50000) { throw 'Sign-in page style failed' }
                   Write-Host "Sign-in page and its style open ($($style.Content.Length) characters)"
                   Push-Location "$root\runtime\odoo"
-                  $out = $pdfcheck | & "$root\runtime\python\python.exe" odoo-bin shell --no-http --db_host=127.0.0.1 --db_port=56565 --db_user=odoo -d fuelcheck "--data-dir=$db-odoo" "--addons-path=$root\runtime\odoo\odoo\addons,$root\addons" --log-level=warn
+                  $out = $pdfcheck | & "$root\runtime\python\python.exe" odoo-bin shell --no-http --db_host=127.0.0.1 --db_port=56565 --db_user=odoo -d fuelcheck "--data-dir=$db-odoo" "--addons-path=$root\runtime\odoo\odoo\addons,$root\addons" --log-level=warn 2>&1 | ForEach-Object { "$_" }
                   Pop-Location
                   $out | Write-Host
                   if (!($out -match 'PDF CHECK OK')) { throw 'PDF files failed' }
+                  if ($out -match 'network error') { throw 'PDF files miss their style' }
                 } finally { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
               }
             } finally { & "$pg\pg_ctl.exe" -D $db -w stop }
           }
+      - name: Keep the test PDF files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-pdf
+          path: ${{ runner.temp }}/*.pdf
+          retention-days: 3
