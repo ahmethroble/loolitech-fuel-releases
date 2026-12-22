@@ -126,10 +126,10 @@ jobs:
                 Pop-Location
                 $out | Write-Host
                 if (!($out -match 'EXPENSE SAVED')) { throw 'Expense not saved' }
-                $before = & "$pg\psql.exe" -d fuelcheck -Atc $paidsql
+                $expenseBefore = & "$pg\psql.exe" -d fuelcheck -Atc $paidsql
               } else {
                 $paid = & "$pg\psql.exe" -d fuelcheck -Atc $paidsql
-                if (!$paid -or "$paid" -ne "$before") { throw "Old expense changed: $before to $paid" }
+                if (!$paid -or "$paid" -ne "$expenseBefore") { throw "Old expense changed: $expenseBefore to $paid" }
                 Write-Host "Station expense and its payment are the same after the update: $paid"
                 # The web pages and real PDF files, with the PDF program the app carries.
                 & "$pg\psql.exe" -d fuelcheck -c "INSERT INTO ir_config_parameter (key,value) VALUES ('report.url','http://127.0.0.1:18069') ON CONFLICT (key) DO UPDATE SET value=excluded.value"
@@ -241,7 +241,9 @@ jobs:
           function Sql($sql) {
             $env:PGPASSWORD = (Get-Content "$data\db-password" -Raw).Trim()
             & "$pg\psql.exe" -h 127.0.0.1 -p (Conf 'db_port') -U odoo -d loolitech_fuel -v ON_ERROR_STOP=1 -Atc $sql
-            if ($LASTEXITCODE) { throw "SQL failed: $sql" }
+            $failed = $LASTEXITCODE
+            Remove-Item Env:PGPASSWORD
+            if ($failed) { throw "SQL failed: $sql" }
           }
           function CloseApp {
             # The app ends every program it started when it ends (one job object).
@@ -283,6 +285,16 @@ jobs:
               curl.exe -fLsS --retry 3 "$u/loolitech-fuel-v$v/$name" -o $name
               if ((Get-FileHash $name).Hash -ne $hash[$v]) { throw "Unexpected download $v" }
             }
+            # GitHub's machine has PostgreSQL settings for the whole computer (PGUSER, PGPASSWORD). A station PC has not:
+            # remove them here and from the desktop, which starts the app after an update.
+            foreach ($where in 'Process', 'User', 'Machine') {
+              foreach ($key in @([Environment]::GetEnvironmentVariables($where).Keys) -match '^PG') {
+                Write-Host "removed $key ($where)"
+                [Environment]::SetEnvironmentVariable($key, $null, $where)
+              }
+            }
+            Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+            for ($i = 0; $i -lt 15 -and [Win]::GetShellWindow() -eq [IntPtr]::Zero; $i++) { Start-Sleep 1 }
             # The installer opens the app through the signed-in person's desktop.
             if ([Win]::GetShellWindow() -eq [IntPtr]::Zero) { Say 'no Windows desktop yet: starting it'; Start-Process explorer.exe; Start-Sleep 10 }
             Say "Windows desktop: $([Win]::GetShellWindow() -ne [IntPtr]::Zero)"
