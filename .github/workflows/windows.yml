@@ -290,8 +290,12 @@ jobs:
             foreach ($where in 'Process', 'User', 'Machine') {
               foreach ($key in @([Environment]::GetEnvironmentVariables($where).Keys) -match '^PG') {
                 Write-Host "removed $key ($where)"
-                [Environment]::SetEnvironmentVariable($key, $null, $where)
+                [Environment]::SetEnvironmentVariable($key, [NullString]::Value, $where)
               }
+            }
+            # $null would leave them empty, and an empty one counts too.
+            foreach ($where in 'Process', 'User', 'Machine') {
+              if (@([Environment]::GetEnvironmentVariables($where).Keys) -match '^PG') { throw "PostgreSQL settings left ($where)" }
             }
             Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
             for ($i = 0; $i -lt 15 -and [Win]::GetShellWindow() -eq [IntPtr]::Zero; $i++) { Start-Sleep 1 }
