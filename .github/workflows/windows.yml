@@ -1,17 +1,26 @@
 name: Windows installer verification
 on:
   push:
-    branches: [verify/0.1.33]
+    branches: [verify/0.1.34]
 permissions: {}
 jobs:
   installer:
+    name: installer (from ${{ matrix.old }})
     runs-on: windows-2022
-    timeout-minutes: 18
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['0.1.31', '0.1.33']
+    env:
+      OLD: ${{ matrix.old }}
     steps:
       - name: Install and start both releases, upgrade database and check files
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $oldHash = @{ '0.1.31' = '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72'; '0.1.33' = '9092f726b56241e207ebd8d0727a3533fb41bea577ed50d67790284b91a6cdac' }[$env:OLD]
+          $oldModule = @{ '0.1.31' = '19.0.9.114.0'; '0.1.33' = '19.0.9.116.0' }[$env:OLD]
           $pdfcheck = @'
           import os, sys
           admin = env.ref('base.user_admin')
@@ -46,12 +55,12 @@ jobs:
           $env:PGHOST = '127.0.0.1'
           $env:PGPORT = '56565'
           $env:PGUSER = 'odoo'
-          foreach ($v in '0.1.31','0.1.33') {
+          foreach ($v in $env:OLD,'0.1.34') {
             $name = "LooliTech-Fuel-$v-Windows-x64-Setup.exe"
             curl.exe -fLsS --retry 3 "https://github.com/ahmethroble/loolitech-fuel-releases/releases/download/loolitech-fuel-v$v/$name" -o $name
-            $hash = if ($v -eq '0.1.31') { '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72' } else { '9092f726b56241e207ebd8d0727a3533fb41bea577ed50d67790284b91a6cdac' }
+            $hash = if ($v -eq $env:OLD) { $oldHash } else { 'd63b06f1d8e5ea1c4e10c828008b8157869001b13a538fe6527a84bb0a499209' }
             if ((Get-FileHash $name).Hash -ne $hash) { throw 'Unexpected download' }
-            if ($v -eq '0.1.33') {
+            if ($v -eq '0.1.34') {
               # Started from a standard account, the installer must not write anything itself. It asks
               # Windows to run it as administrator (UAC) or, when Windows refuses, stops with a message.
               $lua = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
@@ -87,7 +96,7 @@ jobs:
             $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -NotMatch 'uninstall' | Select-Object -First 1
             Write-Host "Installed $($exe.Name) $($exe.VersionInfo.ProductVersion)"
             if ($exe.VersionInfo.ProductVersion -notlike "$v*") { throw 'Wrong app version' }
-            if ($v -eq '0.1.33' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne '95e0397804c8531333598b0bb90a5103731d63a846da7f4c1bcc1e91c3bd64c4') { throw 'Wrong runtime' }
+            if ($v -eq '0.1.34' -and (Get-FileHash "$dir\bundle.tar.zst").Hash -ne 'dd11e35d73252d97f93df0d2093773523c5a63e334a0c48de8a5db95c9dcc0fd') { throw 'Wrong runtime' }
             $app = Start-Process $exe.FullName -PassThru
             for ($i=0; $i -lt 180; $i++) {
               if ($app.HasExited) { throw "App exited $($app.ExitCode)" }
@@ -100,7 +109,7 @@ jobs:
             Write-Host "App window opened and runtime unpacked for $v"
             Stop-Process -Id $app.Id -Force
             Start-Sleep 3
-            if ($v -eq '0.1.31') {
+            if ($v -eq $env:OLD) {
               New-Item -ItemType Directory -Force $data | Out-Null
               Set-Content "$data\verification.txt" 'retained'
               & "$pg\initdb.exe" -D $db -U odoo -A trust -E UTF8
@@ -109,7 +118,7 @@ jobs:
             & "$pg\pg_ctl.exe" -D $db -l "$db\pg.log" -o "-p 56565 -h 127.0.0.1" -w start
             if ($LASTEXITCODE) { throw 'PostgreSQL start failed' }
             try {
-              $flag = if ($v -eq '0.1.31') { '-i' } else { '-u' }
+              $flag = if ($v -eq $env:OLD) { '-i' } else { '-u' }
               if ($flag -eq '-i') { & "$pg\psql.exe" -d postgres -c "CREATE DATABASE fuelcheck" }
               Push-Location "$root\runtime\odoo"
               & "$root\runtime\python\python.exe" odoo-bin server --no-http --stop-after-init --without-demo --db_host=127.0.0.1 --db_port=56565 --db_user=odoo -d fuelcheck "--data-dir=$db-odoo" "--addons-path=$root\runtime\odoo\odoo\addons,$root\addons" $flag fuel_station,station_desk_brand,fuel_station_purchase,fuel_station_account --log-level=warn
@@ -117,9 +126,9 @@ jobs:
               Pop-Location
               $version = & "$pg\psql.exe" -d fuelcheck -Atc "select latest_version from ir_module_module where name='fuel_station' and state='installed'"
               Write-Host "Station module $version"
-              if ($v -eq '0.1.31' -and $version -ne '19.0.9.114.0') { throw 'Old module missing' }
-              if ($v -eq '0.1.33' -and $version -ne '19.0.9.116.0') { throw 'Module changed' }
-              if ($v -eq '0.1.31') {
+              if ($v -eq $env:OLD -and $version -ne $oldModule) { throw 'Old module missing' }
+              if ($v -eq '0.1.34' -and $version -ne '19.0.9.118.0') { throw 'Module changed' }
+              if ($v -eq $env:OLD) {
                 # A one-time station expense and its payment, recorded by the old version, must be the same after the update.
                 Push-Location "$root\runtime\odoo"
                 $out = $expense | & "$root\runtime\python\python.exe" odoo-bin shell --no-http --db_host=127.0.0.1 --db_port=56565 --db_user=odoo -d fuelcheck "--data-dir=$db-odoo" "--addons-path=$root\runtime\odoo\odoo\addons,$root\addons" --log-level=warn 2>&1 | ForEach-Object { "$_" }
@@ -161,11 +170,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-pdf
+          name: test-pdf ${{ matrix.old }}
           path: ${{ runner.temp }}/*.pdf
           retention-days: 3
   reopen:
-    name: reopen (${{ matrix.pc }})
+    name: reopen (from ${{ matrix.old }}, ${{ matrix.pc }})
     runs-on: windows-2022
     timeout-minutes: 25
     strategy:
@@ -173,11 +182,13 @@ jobs:
       matrix:
         # An ordinary station PC, and one where another program made PostgreSQL settings for the whole computer.
         pc: [ordinary PC, PC with PostgreSQL settings]
+        old: ['0.1.31', '0.1.33']
     steps:
       - name: Update as the app does and see LooliTech Fuel open again
         shell: pwsh
         env:
           PC: ${{ matrix.pc }}
+          OLD: ${{ matrix.old }}
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PYTHONUTF8 = '1'
@@ -266,16 +277,22 @@ jobs:
             @(Apps) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
           }
           # What update.rs does when it hands over: the installer in the updater's folder, started with $arguments, and the
-          # app gone a moment later. $helper: also the copy of the app that waits (0.1.32 and later).
-          function Update($v, $arguments, [bool]$helper) {
+          # app gone a moment later. $helper: also the copy of the app that waits: 'old' as 0.1.32 and 0.1.33 left it,
+          # 'new' as 0.1.34 does (another name, more arguments, and a note in the folder so that it is removed later).
+          function Update($v, $arguments, $helper) {
             $dir = "$env:TEMP\LooliTech Fuel-$v-updater-$PID-$(Get-Random)"
             New-Item -ItemType Directory $dir | Out-Null
             $setup = "$dir\LooliTech Fuel-$v-installer.exe"
             Copy-Item "LooliTech-Fuel-$v-Windows-x64-Setup.exe" $setup
-            if ($helper) { Copy-Item $exe "$dir\after-update.exe" }
+            if ($helper -eq 'old') { Copy-Item $exe "$dir\after-update.exe" }
+            if ($helper -eq 'new') {
+              Copy-Item $exe "$dir\open-after-update.exe"
+              [IO.File]::WriteAllText("$dir\loolitech-fuel-update.txt", "Made by LooliTech Fuel for one update. LooliTech Fuel removes it after the update.`nfolder=$(Split-Path $dir -Leaf)`n")
+            }
             $run = Start-Process $setup -ArgumentList $arguments -PassThru
             $null = $run.Handle
-            if ($helper) { Start-Process "$dir\after-update.exe" -ArgumentList '--after-update', "`"$exe`"" -WorkingDirectory $dir }
+            if ($helper -eq 'old') { Start-Process "$dir\after-update.exe" -ArgumentList '--after-update', "`"$exe`"" -WorkingDirectory $dir }
+            if ($helper -eq 'new') { Start-Process "$dir\open-after-update.exe" -ArgumentList '--after-update', "`"$exe`"", $v, '0' -WorkingDirectory $dir }
             CloseApp
             if (!$run.WaitForExit(240000)) { throw "The installer of $v did not end" }
             if ($run.ExitCode) { throw "The installer of $v ended with $($run.ExitCode)" }
@@ -294,8 +311,9 @@ jobs:
           }
           try {
             $u = 'https://github.com/ahmethroble/loolitech-fuel-releases/releases/download'
-            $hash = @{ '0.1.31' = '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72'; '0.1.33' = '9092f726b56241e207ebd8d0727a3533fb41bea577ed50d67790284b91a6cdac' }
-            foreach ($v in '0.1.31', '0.1.33') {
+            $hash = @{ '0.1.31' = '1657568f463eb1deb299ff03f12e8fb8b9150f62a292d06b0d7c5fc8f5118e72'; '0.1.33' = '9092f726b56241e207ebd8d0727a3533fb41bea577ed50d67790284b91a6cdac'; '0.1.34' = 'd63b06f1d8e5ea1c4e10c828008b8157869001b13a538fe6527a84bb0a499209' }
+            $oldModule = @{ '0.1.31' = '19.0.9.114.0'; '0.1.33' = '19.0.9.116.0' }[$env:OLD]
+            foreach ($v in $env:OLD, '0.1.34') {
               $name = "LooliTech-Fuel-$v-Windows-x64-Setup.exe"
               curl.exe -fLsS --retry 3 "$u/loolitech-fuel-v$v/$name" -o $name
               if ((Get-FileHash $name).Hash -ne $hash[$v]) { throw "Unexpected download $v" }
@@ -317,12 +335,12 @@ jobs:
             if ([Win]::GetShellWindow() -eq [IntPtr]::Zero) { Say 'no Windows desktop yet: starting it'; Start-Process explorer.exe; Start-Sleep 10 }
             Say "Windows desktop: $([Win]::GetShellWindow() -ne [IntPtr]::Zero)"
 
-            # 1. A station with 0.1.31.
-            $setup = Start-Process '.\LooliTech-Fuel-0.1.31-Windows-x64-Setup.exe' -ArgumentList '/S' -Wait -PassThru
+            # 1. A station with the old version.
+            $setup = Start-Process ".\LooliTech-Fuel-$env:OLD-Windows-x64-Setup.exe" -ArgumentList '/S' -Wait -PassThru
             if ($setup.ExitCode) { throw "Install exit $($setup.ExitCode)" }
             Start-Process $exe
             if ((WaitState 'window' 60) -ne 'window') { throw 'A normal start shows no window' }
-            Say 'normal start of 0.1.31: window open'
+            Say "normal start of ${env:OLD}: window open"
             for ($i = 0; $i -lt 180 -and !((Test-Path "$root\.unpacked") -and (Test-Path "$data\odoo.conf")); $i++) { Start-Sleep 1 }
             Start-Sleep 5
             CloseApp
@@ -340,6 +358,7 @@ jobs:
             Pop-Location
             Sql "insert into ir_config_parameter (key,value) values ('check.kept','yes')"
             $module = "select latest_version from ir_module_module where name='fuel_station' and state='installed'"
+            if ((Sql $module) -ne $oldModule) { throw 'Not the old module' }
             Say "station made with fuel_station $(Sql $module)"
             & "$pg\pg_ctl.exe" -D "$data\pgdata" -m fast -w stop
 
@@ -348,14 +367,16 @@ jobs:
             WaitStation 'started with Windows' 240
             if ((State) -ne 'hidden') { throw "Started with Windows, the app should be hidden but is $(State)" }
             Say 'started with Windows: hidden, as it should be'
-            Update '0.1.31' '/P /UPDATE /R /ARGS --background' $false
-            $end = (Get-Date).AddSeconds(60)
-            while ((State) -eq 'closed' -and (Get-Date) -lt $end) { Start-Sleep 1 }
-            WaitStation 'old installer' 240
-            Start-Sleep 10
-            Shot 'old-installer'
-            if ((State) -ne 'hidden') { throw "The old fault does not show here (the app is $(State)), so this check proves nothing" }
-            Say 'installer of 0.1.31: the app came back hidden. This is the fault that was reported'
+            if ($env:OLD -eq '0.1.31') {
+              Update '0.1.31' '/P /UPDATE /R /ARGS --background' 'none'
+              $end = (Get-Date).AddSeconds(60)
+              while ((State) -eq 'closed' -and (Get-Date) -lt $end) { Start-Sleep 1 }
+              WaitStation 'old installer' 240
+              Start-Sleep 10
+              Shot 'old-installer'
+              if ((State) -ne 'hidden') { throw "The old fault does not show here (the app is $(State)), so this check proves nothing" }
+              Say 'installer of 0.1.31: the app came back hidden. This is the fault that was reported'
+            }
 
             if ($env:PC -match 'PostgreSQL') {
               # What GitHub's machine had, and a port: from here on, also for the desktop. 0.1.31 cannot start its station then.
@@ -370,37 +391,46 @@ jobs:
               NewDesktop
               Say "settings of another program: PGUSER=$([Environment]::GetEnvironmentVariable('PGUSER', 'Machine')) PGPORT=$env:PGPORT ODOO_HTTP_PORT=$env:ODOO_HTTP_PORT"
               Start-Process $exe -ArgumentList '--background'
-              $why = 'security risk'
-              $end = (Get-Date).AddSeconds(120)
-              while (!("$(Get-Content "$data\logs\odoo.log" -Raw)" -match $why) -and (Get-Date) -lt $end) { Start-Sleep 1 }
-              if (!("$(Get-Content "$data\logs\odoo.log" -Raw)" -match $why)) { throw '0.1.31 does not show the fault with these settings, so this check proves nothing' }
-              $answers = $false
-              try { $answers = (Invoke-WebRequest "http://127.0.0.1:$(Conf 'http_port')/web/login" -TimeoutSec 10).StatusCode -eq 200 } catch { }
-              if ($answers) { throw '0.1.31 started all the same, so this check proves nothing' }
-              Say '0.1.31 with these settings: the station does not start. This is the fault that was found'
+              if ($env:OLD -eq '0.1.31') {
+                $why = 'security risk'
+                $end = (Get-Date).AddSeconds(120)
+                while (!("$(Get-Content "$data\logs\odoo.log" -Raw)" -match $why) -and (Get-Date) -lt $end) { Start-Sleep 1 }
+                if (!("$(Get-Content "$data\logs\odoo.log" -Raw)" -match $why)) { throw '0.1.31 does not show the fault with these settings, so this check proves nothing' }
+                $answers = $false
+                try { $answers = (Invoke-WebRequest "http://127.0.0.1:$(Conf 'http_port')/web/login" -TimeoutSec 10).StatusCode -eq 200 } catch { }
+                if ($answers) { throw '0.1.31 started all the same, so this check proves nothing' }
+                Say '0.1.31 with these settings: the station does not start. This is the fault that was found'
+              } else { WaitStation 'old version with these settings' 240 }
             }
 
-            # 3. The same with the installer of 0.1.33: the update stations will do from 0.1.31.
-            Update '0.1.33' '/P /UPDATE /R /ARGS --background' $false
-            OneWindow 'update from 0.1.31'
-            if ((Get-Item $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.33') { throw 'Not the new version' }
-            WaitStation 'update from 0.1.31' 400
+            # 3. The same with the installer of 0.1.34: the update stations will do.
+            if ($env:OLD -eq '0.1.31') { Update '0.1.34' '/P /UPDATE /R /ARGS --background' 'none' }
+            else { Update '0.1.34' '/P /UPDATE /R /ARGS' 'old' }
+            # Somebody's own folder among the temporary files, with an update's words in its name, has to stay. (Made only
+            # now: the clean-up of 0.1.33 would still have removed it.)
+            $theirs = "$env:TEMP\LooliTech Fuel-0.1.33-updater-77-88"
+            New-Item -ItemType Directory $theirs | Out-Null
+            Set-Content "$theirs\accounts.txt" 'keep'
+            OneWindow "update from $env:OLD"
+            if (Get-Process after-update -ErrorAction SilentlyContinue) { throw 'The waiting copy of the old version still runs' }
+            if ((Get-Item $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.34') { throw 'Not the new version' }
+            WaitStation "update from $env:OLD" 400
             $now = Sql $module
-            if ($now -ne '19.0.9.116.0') { throw "Station not updated: $now" }
+            if ($now -ne '19.0.9.118.0') { throw "Station not updated: $now" }
             if ((Sql "select value from ir_config_parameter where key='check.kept'") -ne 'yes') { throw 'Station data lost' }
             Say "station updated to $now, its data is there; backups: $((Get-ChildItem "$data\backups" -Recurse -File | ForEach-Object Name) -join ', ')"
             Shot 'after-update'
 
             # 4. Later updates: the installer cannot open the app itself, so the waiting copy must.
-            Update '0.1.33' '/S /UPDATE' $true
+            Update '0.1.34' '/S /UPDATE' 'new'
             OneWindow 'installer did not open the app'
             WaitStation 'installer did not open the app' 240
 
             # 5. Later updates: the installer opens it; the waiting copy must not open a second one.
-            Update '0.1.33' '/P /UPDATE /R /ARGS' $true
+            Update '0.1.34' '/P /UPDATE /R /ARGS' 'new'
             OneWindow 'installer opened the app'
             WaitStation 'installer opened the app' 240
-            if (Get-Process after-update -ErrorAction SilentlyContinue) { throw 'The waiting copy still runs' }
+            if (Get-Process open-after-update -ErrorAction SilentlyContinue) { throw 'The waiting copy still runs' }
             Say 'the waiting copy has ended'
 
             if ($env:PC -match 'PostgreSQL') {
@@ -414,11 +444,14 @@ jobs:
               if ((Sql "select value from ir_config_parameter where key='check.kept'") -ne 'yes') { throw 'Station data lost' }
             }
 
-            # 6. The updater's folders (360 MB each) are removed about 90 seconds after the start.
-            for ($i = 0; $i -lt 130 -and (Get-ChildItem $env:TEMP -Directory -Filter 'LooliTech Fuel-*-updater-*'); $i++) { Start-Sleep 1 }
-            $left = @(Get-ChildItem $env:TEMP -Directory -Filter 'LooliTech Fuel-*-updater-*')
-            if ($left.Count) { throw "Updater folders left: $($left.Name -join ', ')" }
-            Say 'the updater folders are removed'
+            # 6. The folders 0.1.34 makes for an update (360 MB each) are removed about 90 seconds after the start.
+            # Everything without its note stays: somebody's own folder, and those of 0.1.33 and earlier.
+            function Noted { @(Get-ChildItem $env:TEMP -Directory -Filter 'LooliTech Fuel-*-updater-*' | Where-Object { Test-Path "$($_.FullName)\loolitech-fuel-update.txt" }) }
+            if (!(Noted).Count) { throw 'No update folder of 0.1.34 to remove, so this proves nothing' }
+            for ($i = 0; $i -lt 220 -and (Noted).Count; $i++) { Start-Sleep 1 }
+            if ((Noted).Count) { throw "Updater folders left: $((Noted).Name -join ', ')" }
+            if ((Get-Content "$theirs\accounts.txt") -ne 'keep') { throw "Somebody's own folder was changed" }
+            Say "the update folders are removed; somebody's own folder is still there"
             Say 'ALL OK'
           } catch {
             Shot 'failed'
@@ -431,6 +464,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screens ${{ matrix.pc }}
+          name: screens ${{ matrix.old }} ${{ matrix.pc }}
           path: ${{ runner.temp }}/shots/*.png
           retention-days: 3
