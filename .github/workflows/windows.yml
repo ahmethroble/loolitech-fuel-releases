@@ -280,7 +280,10 @@ jobs:
           # app gone a moment later. $helper: also the copy of the app that waits: 'old' as 0.1.32 and 0.1.33 left it,
           # 'new' as 0.1.34 does (another name, more arguments, and a note in the folder so that it is removed later).
           function Update($v, $arguments, $helper) {
-            $dir = "$env:TEMP\LooliTech Fuel-$v-updater-$PID-$(Get-Random)"
+            # The folder carries the number of the app that updates: the clean-up of that app leaves it alone.
+            $from = @(Apps)
+            if (!$from.Count) { throw 'No app runs that could update' }
+            $dir = "$env:TEMP\LooliTech Fuel-$v-updater-$($from[0].ProcessId)-$(Get-Random)"
             New-Item -ItemType Directory $dir | Out-Null
             $setup = "$dir\LooliTech Fuel-$v-installer.exe"
             Copy-Item "LooliTech-Fuel-$v-Windows-x64-Setup.exe" $setup
