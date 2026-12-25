@@ -416,7 +416,7 @@ jobs:
             Set-Content "$theirs\accounts.txt" 'keep'
             OneWindow "update from $env:OLD"
             if (Get-Process after-update, open-after-update -ErrorAction SilentlyContinue) { throw 'The waiting copy of the old version still runs' }
-            if ((Get-Item $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.34') { throw 'Not the new version' }
+            if ((Get-Item $exe).VersionInfo.ProductVersion -notmatch '^0\.1\.35') { throw 'Not the new version' }
             WaitStation "update from $env:OLD" 400
             $now = Sql $module
             if ($now -ne '19.0.9.119.0') { throw "Station not updated: $now" }
