@@ -1,4 +1,4 @@
-from flow import flow
+from flow import flow,somali
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json,html,os,time,traceback,re
@@ -17,7 +17,7 @@ def test(login,lang):
  def shot(label):
   global idx
   idx+=1
-  p.wait_for_timeout(900)
+  p.wait_for_timeout(1650)
   base=prefix+str(idx).zfill(2)+label
   p.screenshot(path=out/(base+'.png'),mask=[p.locator('input[type=password]')])
   (out/(base+'.txt')).write_text(safe(p.locator('body').inner_text()),encoding='utf8')
@@ -45,11 +45,13 @@ def test(login,lang):
     p.get_by_text(title,exact=True).first.click()
     shot('trial')
   if lang=='en':flow(p,login,shot)
+  else:somali(p,login,shot)
   if login=='admin':
-   for key,action in json.loads((Path(os.environ['RUNNER_TEMP'])/'actions.json').read_text()).items():
-    p.goto('http://127.0.0.1:18069/odoo/action-'+str(action),timeout=40000)
-    p.wait_for_timeout(3000)
+   for label,key in zip((['Expenses and pay','Check tonight','Dashboard'] if lang=='en' else ['Kharashyada iyo mushaharka','Hubi caawa','Guddiga']),['costs','check','dashboard']):
+    p.get_by_text(label,exact=True).first.click(timeout=15000)
+    p.wait_for_timeout(2200)
     shot(key)
+   (out/(prefix+'menu.txt')).write_text(str(p.evaluate('''() => Array.from(document.querySelectorAll("a,button")).filter(e=>e.innerText.length<65).map(e=>e.textContent.trim()).slice(0,150)''')),encoding='utf8')
   (out/(prefix+'-ok.txt')).write_text('reached end')
  except Exception as e:
   log('flow stopped',prefix,type(e).__name__,[(Path(t.filename).name,t.lineno) for t in traceback.extract_tb(e.__traceback__)[:3]])

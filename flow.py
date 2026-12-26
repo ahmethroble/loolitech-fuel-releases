@@ -1,6 +1,6 @@
 import re
 def flow(p,login,shot):
- p.set_default_timeout(5500)
+ p.set_default_timeout(15000)
  def press(text):
   p.get_by_role('button',name=re.compile(text,re.I)).first.click()
   shot(re.sub('[^A-Za-z]','',text)[:22])
@@ -62,10 +62,43 @@ def flow(p,login,shot):
   press('^Next:')
   if p.locator('#sd_note:visible').count():p.locator('#sd_note').fill('Checked')
   press('Shift checked')
-  for box in p.locator('input[id^=sd_tick_]').all():
-   if box.is_visible() and box.is_enabled() and not box.is_checked():box.check()
+  boxes=p.locator('input[id^=sd_tick_]')
+  boxes.first.wait_for(state='attached',timeout=25000)
+  p.wait_for_timeout(2400)
+  shot('ready')
+  if boxes.count()!=4:raise ValueError('account count')
+  for i in range(4):
+   box=boxes.nth(i)
+   if not box.is_checked():box.locator('..').click()
+   p.wait_for_timeout(1450)
+   shot('tick'+str(i))
+  p.set_default_timeout(22000)
   shot('settlement')
   press('Approve all')
   if p.locator('.modal-dialog button.btn-primary:visible').count():
    p.locator('.modal-dialog button.btn-primary:visible').last.click()
+   p.wait_for_timeout(4500)
    shot('approved')
+
+def somali(p,login,shot):
+ p.set_default_timeout(6000)
+ def click(label):
+  p.get_by_role('button',name=re.compile('^'+label,re.I)).first.click()
+  shot(re.sub('[^A-Za-z]','',label)[:17])
+ if login=='WorkerOne' and p.get_by_text('Bilow shiftiga',exact=True).count():
+  click('Bilow shiftiga')
+  p.locator('[id^=wtyped_]').first.fill('1200')
+  for label in ['Xiga','Haa, waa sax','Akhrisyadu','Haa, bilow shiftiga','Dhammee shiftiga']:click(label)
+  p.locator('[id^=wend_]').first.fill('1220')
+  for label in ['Xiga','Haa, waa sax','Xir shiftiga','Haa, xir shiftiga']:click(label)
+ if login=='Counter' and p.locator('article.sd-shiftcard').count():
+  p.locator('article.sd-shiftcard button').first.click()
+  shot('meters')
+  if p.locator('.sd-confirm-reading').count():
+   p.locator('.sd-confirm-reading').first.click()
+   shot('confirmed')
+  for i in range(1,5):
+   step=p.locator('nav.sd-stepper button').nth(i)
+   if step.is_enabled():
+    step.click()
+    shot('step'+str(i+1))

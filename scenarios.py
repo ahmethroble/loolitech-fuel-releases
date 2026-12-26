@@ -4,6 +4,13 @@ def compare(label,value,want):
  say('PASS' if ok else 'FAIL',label,value,'expected',want)
 def totals(label,gross,net):
  d=datetime.date.fromisoformat(day)
+ try:
+  with env.cr.savepoint():
+   data={'date_from':day,'date_to':day}
+   pdf=env['ir.actions.report'].with_user(admin)._render_qweb_pdf('fuel_station.action_report_profit_loss',[],data=data)[0]
+   (out/(mode+'PL'+label.replace(' ','')+'.pdf')).write_bytes(pdf)
+ except Exception as e:error(e)
+ snap('position '+label)
  pl=env['report.fuel_station.report_profit_loss'].with_user(admin)._profit_loss(d,d)
  dash=screen.dashboard_data('today')['approved_profit']
  chart=screen.chart_profit(day,day)
@@ -22,11 +29,12 @@ def variants(u,w,p,x):
     check.add_deyn(s.id,x.id,False,'petrol',10)
     check.add_payment(s.id,x.id,cur,amount*factor,'zaad',extra='advance' if amount>10 else False)
     approve(s,False)
+    report(s,'single'+cur+str(amount))
     compare('balance',x.owes_usd,10-amount)
     compare('advance',x.advance_usd,max(0,amount-10))
     compare('due',s.expected,13500*amount)
     compare('variance',s.difference,0)
-    totals('single',3,3)
+    totals('single'+cur+str(amount),3,3)
    except Exception as e:error(e)
    finally:env.cr.rollback()
  say('CASE normal')
@@ -61,6 +69,8 @@ def variants(u,w,p,x):
   report(n,'normal')
   model('reading.fix').create(dict(period_id=n.period_ids.id,new_closing=1183,mode='closing',reason='End reading verified')).action_apply()
   snap('meter correction')
+  report(n,'corrected')
+  say('corrected status',n.check_done,n.review_note,[(c.what,c.why) for c in n.correction_ids])
   say('history',n.correction_ids.mapped('what'))
   totals('corrected',66.45,56.20)
  except Exception as e:error(e)
@@ -100,6 +110,8 @@ def linked(u,w,p,x,y,reverse):
    compare('morning rate',s.usd_rate,13500)
    if tag in ('remove','undo'):compare('linked history '+tag,bool(changes),True)
    snap('linked '+tag)
+   report(s,'reprint'+tag)
+   totals('linked'+tag,30,30)
   approve(n,False)
   report(n,'linkedNoon')
  except Exception as e:error(e)
