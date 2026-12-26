@@ -84,6 +84,9 @@ def audit():
  say('languages',env['res.lang'].search([]).mapped('code'))
  for reverse in (True,False):linked(u,w,p,x,y,reverse)
  if mode=='fresh':variants(u,w,p,x)
+ if os.environ['SERIES']=='reconciliation':
+  if (out/'normal-ok.txt').exists():(out/'fresh-ok.txt').write_text('reconciled')
+  return
  s=assign('Morning',u,p,1100)
  n=assign('Noon',w,p,1180)
  env.cr.commit()
@@ -112,6 +115,8 @@ def audit():
   s.invalidate_recordset()
   say('delta',tag,[(r.what,r.why) for r in s.correction_ids if r.id not in before])
   snap(tag)
+  totals('post'+tag,30,30)
+  report(s,'post'+tag)
   compare(tag,x.owes_usd,owed)
   compare(tag+' variance',n.difference,0)
   compare(tag+' approved history',bool(set(s.correction_ids.ids)-before),True) if tag!='pay' else None

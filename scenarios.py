@@ -73,6 +73,11 @@ def variants(u,w,p,x):
   say('corrected status',n.check_done,n.review_note,[(c.what,c.why) for c in n.correction_ids])
   say('history',n.correction_ids.mapped('what'))
   totals('corrected',66.45,56.20)
+  if os.environ['SERIES']=='reconciliation':
+   compare('new check required',n.check_done,False)
+   compare('stale note',bool(n.review_note),False)
+   env.cr.commit()
+   (out/'normal-ok.txt').write_text('ready')
  except Exception as e:error(e)
  finally:env.cr.rollback()
 

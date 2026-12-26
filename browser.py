@@ -51,7 +51,28 @@ def test(login,lang):
     p.get_by_text(label,exact=True).first.click(timeout=15000)
     p.wait_for_timeout(2200)
     shot(key)
+    if key=='costs':
+     period=p.get_by_text('Today' if lang=='en' else 'Maanta',exact=True).first
+     if period.is_visible():
+      period.click()
+      shot('today')
+     p.mouse.move(850,600)
+     p.mouse.wheel(0,580)
+     shot('costdetail')
+     p.mouse.wheel(0,-1200)
+    if key=='dashboard':
+     p.mouse.move(900,650)
+     p.mouse.wheel(0,650)
+     shot('chart')
+     p.mouse.wheel(0,700)
+     shot('stock')
+     p.mouse.wheel(0,-2000)
    (out/(prefix+'menu.txt')).write_text(str(p.evaluate('''() => Array.from(document.querySelectorAll("a,button")).filter(e=>e.innerText.length<65).map(e=>e.textContent.trim()).slice(0,150)''')),encoding='utf8')
+   for title in (['Corrections','Correction history'] if lang=='en' else ['Sixitaannada','Taariikhda sixitaannada']):
+    item=p.get_by_text(title,exact=True).first
+    if item.is_visible():
+     item.click()
+     shot('history')
   (out/(prefix+'-ok.txt')).write_text('reached end')
  except Exception as e:
   log('flow stopped',prefix,type(e).__name__,[(Path(t.filename).name,t.lineno) for t in traceback.extract_tb(e.__traceback__)[:3]])
@@ -60,10 +81,10 @@ def test(login,lang):
 with sync_playwright() as pw:
  b=pw.chromium.launch(channel='msedge')
  lang=os.getenv('LANGUAGE_TEST','en')
- for login in ['WorkerOne','Counter','admin']:test(login,lang)
+ for login in (['admin'] if os.environ['SERIES']=='reconciliation' else ['WorkerOne','Counter','admin']):test(login,lang)
  if lang=='en':
   page=b.new_page(viewport={'width':1200,'height':720})
-  for title,prefixes in [('history',('delta ','debt ','FAIL ','linked remove history','linked undo history')),('figures',('received','both chart','corrected chart','STOP','FAIL','history ','waiting chart'))]:
+  for title,prefixes in [('history',('delta ','debt ','FAIL ','linked remove history','linked undo history')),('figures',('received','both chart','corrected chart','STOP','FAIL','corrected status','history ','waiting chart'))]:
    lines=[l for l in (out/'fresh.txt').read_text(encoding='utf8').splitlines() if l.startswith(prefixes)]
    page.set_content('<h2>Independent Windows audit | 0.1.36 | server trace</h2><pre style="white-space:pre-wrap;font:18px monospace">'+html.escape('\n'.join(lines))+'</pre>')
    page.screenshot(path=out/(title+'.png'),full_page=True)

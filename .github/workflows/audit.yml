@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        series: [fresh]
+        series: [fresh, reconciliation]
     env:
       SERIES: ${{ matrix.series }}
     steps:

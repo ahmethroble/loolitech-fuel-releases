@@ -73,7 +73,11 @@ foreach($build in '0.1.35','0.1.36'){
   $env:LANGUAGE_TEST='so'
   & python "$env:TESTROOT\browser.py"
   Stop-Process -Id $web.Id -Force
-  $incomplete=!(Test-Path "$env:OUT\enCounter-ok.txt")
+  $incomplete=!(Test-Path "$env:OUT\enadmin-ok.txt")
+  if($env:SERIES -eq 'fresh'){
+   if(!(Test-Path "$env:OUT\enCounter-ok.txt")){$incomplete=$true}
+   if(!(Test-Path "$env:OUT\browser-record.txt") -or !(Select-String -Path "$env:OUT\browser-record.txt" -Pattern "approved.*270000.*270000")){$incomplete=$true}
+  }
  }
  & python "$env:TESTROOT\print_checks.py"
  popd
