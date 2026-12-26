@@ -1,0 +1,23 @@
+name: Independent Windows audit
+on:
+  push:
+    branches: ['audit/0.1.36']
+permissions: {}
+jobs:
+  audit:
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./run.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence
+          path: evidence/
+          retention-days: 3

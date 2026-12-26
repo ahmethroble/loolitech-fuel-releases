@@ -1,0 +1,107 @@
+import os,json,traceback,re
+from pathlib import Path
+from lxml import html
+out=Path(os.environ['OUT'])
+mode=os.environ['MODE']
+log=out/(mode+'.txt')
+def say(*a):
+ with log.open('a',encoding='utf8') as stream: print(*a,file=stream)
+def error(e):
+ say('STOP',type(e).__name__,[(Path(t.filename).name,t.lineno,t.name) for t in traceback.extract_tb(e.__traceback__)[-8:]],str(e).replace(os.environ['AUTH'],'***')[:350] if type(e).__name__ in ('UserError','ValidationError','AccessError','KeyError','AttributeError','ValueError','TypeError') else '')
+admin=env.ref('base.user_admin')
+def model(name,u=admin):return env['fuel.'+name].with_user(u).with_context(lang='en_US')
+screen=model('screen')
+check=model('check')
+day=screen.station_today()['today']
+def stock():
+ return model('tank').search([]).mapped('ledger_stock')
+def snap(tag):
+ env.flush_all()
+ data=[stock(),[(s.name,s.state,s.expected,s.actual,s.difference,s.usd_rate) for s in model('session').search([])],[(p.name,p.owes_usd,p.advance_usd) for p in model('customer').search([])],screen.dashboard_data('today')['approved_profit']]
+ say(tag,data)
+ return data
+def checked(s):
+ for p in s.period_ids: check.confirm_meter(p.id,p._meter_signature())
+ for step in ['deyn','paid','money']:check.see_step(s.id,step)
+ check.mark_checked(s.id,'Count verified')
+def approve(s):
+ checked(s)
+ for key in ['zaad_usd','zaad_slsh','edahab_usd','edahab_slsh']:check.tick(key,True)
+ say('blockers',check._blockers())
+ check.approve_night()
+ env.cr.commit()
+ snap('approved')
+def report(s,label):
+ b=model('review.batch').search([('session_ids','in',[s.id])],limit=1)
+ for kind in ['mail','print']:
+  try:
+   with env.cr.savepoint():
+    if kind=='mail':body=str(b._owner_body())
+    else:body=env['ir.actions.report'].with_user(admin)._render_qweb_html('fuel_station.action_report_night_owner',b.ids)[0]
+    text=' '.join(html.fromstring(body).text_content().split())
+    (out/(mode+label+kind+'.txt')).write_text(text,encoding='utf8')
+    say(label,kind,'advance',bool(re.search(r'20[.]00 USD kept for next time',text,re.I)),'cross','another check' in text.lower())
+  except Exception as e:error(e)
+def user(login,group):
+ return env['res.users'].with_context(no_reset_password=True).create(dict(name=login,login=login,password=os.environ['AUTH']+login,group_ids=[(6,0,[env.ref('fuel_station.group_'+group).id])]))
+def assign(title,u,pump,closing):
+ st=model('shift.type').search([('name','=',title)],limit=1) or model('shift.type').create({'name':title})
+ s=model('session').create(dict(name=title,day=day,attendant_id=u.id,shift_type_id=st.id,pump_ids=[(6,0,[pump.id])]))
+ if closing:
+  s.with_user(u).action_start()
+  model('screen',u).close_shift_readings(s.id,[dict(period_id=s.period_ids.id,closing=closing)])
+ return s
+def audit():
+ if mode=='upgrade':
+  after=snap('after')
+  say('matches before',json.dumps(after,default=str)==(out/'before.json').read_text())
+  return
+ admin.with_context(no_reset_password=True).write({'password':os.environ['AUTH']+'admin'})
+ env.company.write(dict(name='Test Station',fuel_meter_photos=False,fuel_simple_attendant=False,fuel_night_count=False,fuel_closing_sheet_required=False))
+ u=user('WorkerOne','attendant')
+ w=user('WorkerTwo','attendant')
+ a=user('Counter','accountant')
+ env.cr.commit()
+ model('rate').create(dict(day=day,usd_rate=13500))
+ t=model('tank').create(dict(name='Petrol',capacity=25000,opening_stock=10000,opening_cost=0.7,fuel_type='petrol'))
+ p=model('pump').create(dict(name='Petrol',tank_id=t.id,current_price=13500,initial_meter=1000))
+ x,y=model('customer').create([dict(name='Customer '+i) for i in ['One','Two']])
+ env.cr.commit()
+ s=assign('Morning',u,p,1100)
+ n=assign('Noon',w,p,1180)
+ env.cr.commit()
+ snap('closed')
+ for customer in [x,y]:check.add_deyn(s.id,customer.id,False,'petrol',10)
+ check.add_payment(s.id,y.id,'usd',30,'zaad',extra='advance')
+ for shift in [s,n]:check.set_money(shift.id,'cash_slsh',1080000)
+ check.choose_shifts([n.id],[],'Wait for second review')
+ approve(s)
+ report(s,'morning')
+ for person in [u,a]:
+  for name,call in [('profit',lambda:model('screen',person).dashboard_data('today').get('approved_profit')),('write',lambda:model('check',person).set_money(s.id,'cash_slsh',1)),('approve',lambda:s.with_user(person).action_approve())]:
+   try:
+    with env.cr.savepoint():
+     result=call()
+     say(person.name,name,'returned',str(result)[:200])
+     raise RuntimeError('rollback')
+   except RuntimeError:pass
+   except Exception as e:say(person.name,name,type(e).__name__)
+ check.choose_shifts([],[n.id])
+ check.add_payment(n.id,x.id,'slsh',135000,'zaad')
+ r=model('repayment').search([('session_id','=',n.id)],limit=1)
+ for tag,op,owed in [('pay',lambda:None,0),('remove',lambda:check.remove_line('payment',r.id),10),('undo',lambda:check.undo_remove('payment',r.id),0),('rerate',lambda:check.set_shift_rate(n.id,15000,'Exchange correction'),1),('restore',lambda:check.set_shift_rate(n.id,13500,'Original rate'),0)]:
+  op()
+  snap(tag)
+  say('debt',owed,x.owes_usd,'history',model('correction').search([('session_id','=',s.id)]).mapped('what'))
+ approve(n)
+ report(n,'noon')
+ if mode=='fresh':
+  assign('Browser',u,p,None)
+  env.cr.commit()
+ (out/(mode+'-ok.txt')).write_text('completed')
+try:audit()
+except Exception as e:
+ error(e)
+ env.cr.rollback()
+if mode=='base':
+ (out/'before.json').write_text(json.dumps(snap('before'),default=str))
