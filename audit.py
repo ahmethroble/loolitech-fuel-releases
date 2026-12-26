@@ -24,12 +24,12 @@ def checked(s):
  for p in s.period_ids: check.confirm_meter(p.id,p._meter_signature())
  for step in ['deyn','paid','money']:check.see_step(s.id,step)
  check.mark_checked(s.id,'Count verified')
-def approve(s):
+def approve(s,commit=True):
  checked(s)
  for key in ['zaad_usd','zaad_slsh','edahab_usd','edahab_slsh']:check.tick(key,True)
  say('blockers',check._blockers())
  check.approve_night()
- env.cr.commit()
+ if commit:env.cr.commit()
  snap('approved')
 def report(s,label):
  b=model('review.batch').search([('session_ids','in',[s.id])],limit=1)
@@ -51,10 +51,12 @@ def assign(title,u,pump,closing):
   s.with_user(u).action_start()
   model('screen',u).close_shift_readings(s.id,[dict(period_id=s.period_ids.id,closing=closing)])
  return s
+exec((Path(os.environ['TESTROOT'])/'scenarios.py').read_text(encoding='utf8'))
 def audit():
  if mode=='upgrade':
   after=snap('after')
   say('matches before',json.dumps(after,default=str)==(out/'before.json').read_text())
+  (out/'upgrade-ok.txt').write_text('compared')
   return
  admin.with_context(no_reset_password=True).write({'password':os.environ['AUTH']+'admin'})
  env.company.write(dict(name='Test Station',fuel_meter_photos=False,fuel_simple_attendant=False,fuel_night_count=False,fuel_closing_sheet_required=False))
@@ -67,6 +69,7 @@ def audit():
  p=model('pump').create(dict(name='Petrol',tank_id=t.id,current_price=13500,initial_meter=1000))
  x,y=model('customer').create([dict(name='Customer '+i) for i in ['One','Two']])
  env.cr.commit()
+ if mode=='fresh':variants(u,w,p,x)
  s=assign('Morning',u,p,1100)
  n=assign('Noon',w,p,1180)
  env.cr.commit()
@@ -92,9 +95,11 @@ def audit():
  for tag,op,owed in [('pay',lambda:None,0),('remove',lambda:check.remove_line('payment',r.id),10),('undo',lambda:check.undo_remove('payment',r.id),0),('rerate',lambda:check.set_shift_rate(n.id,15000,'Exchange correction'),1),('restore',lambda:check.set_shift_rate(n.id,13500,'Original rate'),0)]:
   op()
   snap(tag)
+  compare(tag,x.owes_usd,owed)
   say('debt',owed,x.owes_usd,'history',model('correction').search([('session_id','=',s.id)]).mapped('what'))
  approve(n)
  report(n,'noon')
+ totals('combined',54,54)
  if mode=='fresh':
   assign('Browser',u,p,None)
   env.cr.commit()

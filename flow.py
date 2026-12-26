@@ -1,0 +1,65 @@
+import re
+def flow(p,login,shot):
+ p.set_default_timeout(5500)
+ def press(text):
+  p.get_by_role('button',name=re.compile(text,re.I)).first.click()
+  shot(re.sub('[^A-Za-z]','',text)[:22])
+ def fill(css,value):
+  field=p.locator(css).first
+  field.fill(str(value))
+  field.press('Tab')
+  if field.input_value().replace(',','') not in (str(value),str(value)+'.00'):raise ValueError('input mismatch')
+ def customer(key):
+  p.locator('#sd_'+key+'_customer').fill('Customer One')
+  p.locator('.sd-menu li b').get_by_text('Customer One',exact=True).or_(p.locator('.sd-menu li b').filter(has_text='Customer One')).first.click()
+  shot(key+'Customer')
+ if login=='WorkerOne':
+  press('^Start shift')
+  if p.locator('[id^=wtyped_]:visible').count():fill('[id^=wtyped_]',1180)
+  if p.get_by_role('button',name='Next',exact=True).count():press('^Next$')
+  press('Readings match')
+  if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
+  press('^End shift')
+  fill('[id^=wend_]',1200)
+  shot('meter')
+  press('^Next$')
+  press('^Close shift')
+  if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
+ elif login=='Counter':
+  card=p.locator('article.sd-shiftcard').filter(has_text='Browser').first
+  choice=card.locator('input[type=checkbox]')
+  if choice.is_checked():
+   choice.uncheck()
+   p.get_by_label('Why it waits').fill('Recount')
+   shot('choice')
+   press('^Save$')
+   press('Bring back')
+  card.locator('button').first.click()
+  shot('meters')
+  press('^Confirm$')
+  press('Meters are right')
+  customer('deyn')
+  p.get_by_label('Petrol',exact=True).first.click()
+  fill('#sd_deyn_litres',10)
+  p.locator('.o_fuel_check_deyn button[type=submit]').click()
+  shot('credit')
+  press('Next:')
+  customer('pay')
+  p.get_by_role('radio',name='USD').first.click()
+  p.get_by_role('radio',name='ZAAD').first.click()
+  fill('#sd_pay_amount',10)
+  shot('allocation')
+  p.locator('input[name=inside]').first.check()
+  press('Add payment')
+  press('Next:')
+  fill('#sd_money_cash_slsh',135000)
+  shot('cash')
+  press('Next:')
+  press('Shift checked')
+  for box in p.locator('input[id^=sd_tick_]').all():
+   if box.is_visible() and box.is_enabled() and not box.is_checked():box.check()
+  shot('settlement')
+  press('Approve all')
+  if p.locator('.modal-dialog button.btn-primary:visible').count():
+   p.locator('.modal-dialog button.btn-primary:visible').last.click()
+   shot('approved')

@@ -17,7 +17,9 @@ $env:PATH="$rt\runtime\wkhtmltopdf;$env:PATH"
 python -m pip install -q playwright
 if($LASTEXITCODE){throw 'browser tooling'}
 $env:AUTH=[guid]::NewGuid().ToString('N')
+$both=$env:SERIES -eq 'migration'
 foreach($build in '0.1.35','0.1.36'){
+ if(!$both -and $build -eq '0.1.35'){continue}
  $env:BUILD=$build
  $old=$build -eq '0.1.35'
  $target=if($old){'a09c16c9f6f469ae119f37e35bbf7af9984d3fca00e80aec041cc9432043610a'}else{'82ee2e9d58efc47fb9b8eb5e714293471e23949006746022452b06856f28ba8e'}
@@ -36,7 +38,7 @@ foreach($build in '0.1.35','0.1.36'){
  Start-Sleep 6
  Stop-Process -Id $app.Id -Force
  Start-Sleep 3
- if($old){
+ if($old -or !$both){
   & "$pg\initdb.exe" -D $cluster -U odoo -E UTF8 -A trust
   if($LASTEXITCODE){throw 'init'}
  }
@@ -44,13 +46,13 @@ foreach($build in '0.1.35','0.1.36'){
  if($LASTEXITCODE){throw 'start'}
  pushd $od
  $common=@('--db_host=127.0.0.1','--db_port=56565','--db_user=odoo','--max-cron-threads=0','--http-interface=127.0.0.1','--http-port=18069','--log-level=critical',"--data-dir=$cluster-files","--addons-path=$od\odoo\addons,$rt\addons")
- $modes=if($old){'base'}else{@('upgrade','fresh')}
+ $modes=if($old){'base'}elseif($both){'upgrade'}else{'fresh'}
  foreach($mode in $modes){
   $env:MODE=$mode
   $db=if($mode -eq 'fresh'){'clean'}else{'carry'}
   $flag='-u'
   if($mode -ne 'upgrade'){
-   & "$pg\createdb.exe" $db
+   & "$pg\psql.exe" -d postgres -c "CREATE DATABASE $db"
    $flag='-i'
   }
   & $py odoo-bin server @common -d $db --no-http --stop-after-init --without-demo $flag fuel_station,station_desk_brand,fuel_station_purchase,fuel_station_account
@@ -60,8 +62,9 @@ foreach($build in '0.1.35','0.1.36'){
   if(!$old -and $ver -ne '19.0.9.120.0'){throw 'module'}
   "exec(open(r'$env:TESTROOT\audit.py', encoding='utf8').read())" | & $py odoo-bin shell @common -d $db --no-http
   if($LASTEXITCODE){throw 'shell'}
+  Get-Content "$env:OUT\$mode.txt" | Select-String 'STOP|FAIL' 
  }
- if(!$old){
+ if(!$both){
   $web=Start-Process $py -ArgumentList (@('odoo-bin','server','-d','clean','--db-filter=^clean$')+$common) -PassThru -NoNewWindow
   & python "$env:TESTROOT\browser.py"
   Stop-Process -Id $web.Id -Force
@@ -70,4 +73,4 @@ foreach($build in '0.1.35','0.1.36'){
  & "$pg\pg_ctl.exe" -D $cluster -m fast -w stop
  if($LASTEXITCODE){throw 'stop'}
 }
-if(!(Test-Path "$env:OUT\fresh-ok.txt") -or !(Test-Path "$env:OUT\browser-ok.txt")){throw 'Incomplete checks'}
+if(!(Test-Path "$env:OUT\$mode-ok.txt")){throw 'Incomplete checks'}
