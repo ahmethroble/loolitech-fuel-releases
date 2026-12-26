@@ -14,7 +14,7 @@ $cluster="$env:RUNNER_TEMP\cluster"
 $py="$rt\runtime\python\python.exe"
 $od="$rt\runtime\odoo"
 $env:PATH="$rt\runtime\wkhtmltopdf;$env:PATH"
-python -m pip install -q playwright
+python -m pip install -q playwright pymupdf
 if($LASTEXITCODE){throw 'browser tooling'}
 $env:AUTH=[guid]::NewGuid().ToString('N')
 $both=$env:SERIES -eq 'migration'
@@ -73,6 +73,7 @@ foreach($build in '0.1.35','0.1.36'){
   Stop-Process -Id $web.Id -Force
   if(!(Test-Path "$env:OUT\enCounter-ok.txt")){throw 'Browser incomplete'}
  }
+ & python "$env:TESTROOT\print_checks.py"
  popd
  & "$pg\pg_ctl.exe" -D $cluster -m fast -w stop
  if($LASTEXITCODE){throw 'stop'}

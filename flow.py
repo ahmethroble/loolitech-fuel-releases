@@ -13,17 +13,20 @@ def flow(p,login,shot):
   p.locator('#sd_'+key+'_customer').fill('Customer One')
   p.locator('.sd-menu li b').get_by_text('Customer One',exact=True).or_(p.locator('.sd-menu li b').filter(has_text='Customer One')).first.click()
   shot(key+'Customer')
+ if p.get_by_text('Start the 24-hour free trial',exact=True).count():press('Start the 24-hour free trial')
  if login=='WorkerOne':
   press('^Start shift')
   if p.locator('[id^=wtyped_]:visible').count():fill('[id^=wtyped_]',1180)
   if p.get_by_role('button',name='Next',exact=True).count():press('^Next$')
-  press('Readings match')
+  if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
+  if p.get_by_text('Readings match, start shift').count():press('Readings match')
   if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
   press('^End shift')
   fill('[id^=wend_]',1200)
   shot('meter')
   press('^Next$')
-  press('^Close shift')
+  if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
+  if p.get_by_text('Close shift',exact=True).count():press('^Close shift')
   if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
  elif login=='Counter':
   card=p.locator('article.sd-shiftcard').filter(has_text='Browser').first

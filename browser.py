@@ -34,7 +34,10 @@ def test(login,lang):
   p.locator('input[name=login]').fill(login)
   p.locator('input[name=password]').fill(os.environ['AUTH']+login)
   p.locator('button[type=submit]').first.click()
-  p.wait_for_timeout(5500)
+  p.wait_for_timeout(3500)
+  try:p.get_by_text('Test Station',exact=True).first.wait_for(timeout=30000)
+  except Exception:pass
+  p.wait_for_timeout(2000)
   shot('home')
   if p.locator('input[name=password]:visible').count():raise ValueError('login failed')
   if lang=='en':flow(p,login,shot)

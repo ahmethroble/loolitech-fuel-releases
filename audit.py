@@ -38,10 +38,21 @@ def report(s,label):
    with env.cr.savepoint():
     if kind=='mail':body=str(b._owner_body())
     else:body=env['ir.actions.report'].with_user(admin)._render_qweb_html('fuel_station.action_report_night_owner',b.ids)[0]
-    text=' '.join(html.fromstring(body).text_content().split())
+    tree=html.fromstring(body)
+    for style in tree.xpath('//style|//script'):style.drop_tree()
+    text=' '.join(' '.join(tree.itertext()).split())
     (out/(mode+label+kind+'.txt')).write_text(text,encoding='utf8')
+    if label in ('linkedMorning','morning'):
+     compare(label+kind+' advance',all(w in text for w in ('Customer Two','30.00 USD','20.00 USD kept for next time')),True)
+    if label in ('linkedNoon','reverse'):
+     compare(label+kind+' linked',all(w in text for w in ('Customer One','135,000','For fuel of the Morning shift, in another check')),True)
     say(label,kind,'advance',bool(re.search(r'20[.]00 USD kept for next time',text,re.I)),'cross','another check' in text.lower())
   except Exception as e:error(e)
+ try:
+  with env.cr.savepoint():
+   pdf=env['ir.actions.report'].with_user(admin)._render_qweb_pdf('fuel_station.action_report_night_owner',b.ids)[0]
+   (out/(mode+label+'.pdf')).write_bytes(pdf)
+ except Exception as e:error(e)
 def user(login,group):
  return env['res.users'].with_context(no_reset_password=True).create(dict(name=login,login=login,password=os.environ['AUTH']+login,group_ids=[(6,0,[env.ref('fuel_station.group_'+group).id])]))
 def assign(title,u,pump,closing):
@@ -71,6 +82,7 @@ def audit():
  x,y=model('customer').create([dict(name='Customer '+i) for i in ['One','Two']])
  env.cr.commit()
  say('languages',env['res.lang'].search([]).mapped('code'))
+ for reverse in (True,False):linked(u,w,p,x,y,reverse)
  if mode=='fresh':variants(u,w,p,x)
  s=assign('Morning',u,p,1100)
  n=assign('Noon',w,p,1180)
