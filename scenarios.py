@@ -104,6 +104,15 @@ def linked(u,w,p,x,y,reverse):
   report(s,'linkedMorning')
   compare('one linked',x.owes_usd,0)
   check.choose_shifts([],[n.id])
+  class Printed(Exception):pass
+  try:
+   with env.cr.savepoint():
+    check.remove_line('payment',r.id)
+    compare('separate removal',x.owes_usd,10)
+    report(s,'reprintremove')
+    totals('linkedremove',30,30)
+    raise Printed()
+  except Printed:pass
   for tag,op,owed in [('remove',lambda:check.remove_line('payment',r.id),10),('undo',lambda:check.undo_remove('payment',r.id),0),('rerate',lambda:check.set_shift_rate(n.id,15000,'New rate'),0),('restore',lambda:check.set_shift_rate(n.id,13500,'Original rate'),0)]:
    old=set(s.correction_ids.ids)
    op()
@@ -115,8 +124,8 @@ def linked(u,w,p,x,y,reverse):
    compare('morning rate',s.usd_rate,13500)
    if tag in ('remove','undo'):compare('linked history '+tag,bool(changes),True)
    snap('linked '+tag)
-   report(s,'reprint'+tag)
-   totals('linked'+tag,30,30)
+   if tag!='remove':report(s,'reprint'+tag)
+   if tag!='remove':totals('linked'+tag,30,30)
   approve(n,False)
   report(n,'linkedNoon')
  except Exception as e:error(e)

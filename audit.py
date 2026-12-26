@@ -109,14 +109,23 @@ def audit():
  check.choose_shifts([],[n.id])
  check.add_payment(n.id,x.id,'slsh',135000,'zaad')
  r=model('repayment').search([('session_id','=',n.id)],limit=1)
+ class Printed(Exception):pass
+ try:
+  with env.cr.savepoint():
+   check.remove_line('payment',r.id)
+   compare('separate removal',x.owes_usd,10)
+   report(s,'postremove')
+   totals('postremove',30,30)
+   raise Printed()
+ except Printed:pass
  for tag,op,owed in [('pay',lambda:None,0),('remove',lambda:check.remove_line('payment',r.id),10),('undo',lambda:check.undo_remove('payment',r.id),0),('rerate',lambda:check.set_shift_rate(n.id,15000,'Exchange correction'),1),('restore',lambda:check.set_shift_rate(n.id,13500,'Original rate'),0)]:
   before=set(s.correction_ids.ids)
   op()
   s.invalidate_recordset()
   say('delta',tag,[(r.what,r.why) for r in s.correction_ids if r.id not in before])
   snap(tag)
-  totals('post'+tag,30,30)
-  report(s,'post'+tag)
+  if tag!='remove':totals('post'+tag,30,30)
+  if tag!='remove':report(s,'post'+tag)
   compare(tag,x.owes_usd,owed)
   compare(tag+' variance',n.difference,0)
   compare(tag+' approved history',bool(set(s.correction_ids.ids)-before),True) if tag!='pay' else None

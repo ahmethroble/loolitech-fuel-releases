@@ -92,6 +92,13 @@ def somali(p,login,shot):
   p.locator('[id^=wend_]').first.fill('1220')
   for label in ['Xiga','Haa, waa sax','Xir shiftiga','Haa, xir shiftiga']:click(label)
  if login=='Counter' and p.locator('article.sd-shiftcard').count():
+  box=p.locator('article.sd-shiftcard input[type=checkbox]').first
+  if box.is_checked():
+   box.uncheck()
+   p.get_by_label('Sababta uu u sugayo').fill('Hubi')
+   shot('choice')
+   click('Kaydi$')
+   click('Soo celi')
   p.locator('article.sd-shiftcard button').first.click()
   shot('meters')
   if p.locator('.sd-confirm-reading').count():
@@ -102,3 +109,24 @@ def somali(p,login,shot):
    if step.is_enabled():
     step.click()
     shot('step'+str(i+1))
+
+    if i==3:
+     field=p.locator('#sd_money_cash_slsh')
+     field.fill('270000')
+     field.press('Tab')
+     shot('cash')
+  if p.locator('#sd_note:visible').count():p.locator('#sd_note').fill('Hubi')
+  click('Shiftiga waa la hubiyay')
+  boxes=p.locator('input[id^=sd_tick_]')
+  boxes.first.wait_for(state='attached',timeout=25000)
+  p.wait_for_timeout(2400)
+  shot('ready')
+  for i in range(4):
+   box=boxes.nth(i)
+   if not box.is_checked():box.locator('..').click()
+   p.wait_for_timeout(1400)
+  shot('settled')
+  click('Ansixi dhammaan')
+  p.locator('.modal-dialog button.btn-primary:visible').last.click()
+  p.wait_for_timeout(4200)
+  shot('finished')

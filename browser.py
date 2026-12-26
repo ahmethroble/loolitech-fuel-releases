@@ -73,6 +73,9 @@ def test(login,lang):
     if item.is_visible():
      item.click()
      shot('history')
+  if login=='admin' and lang=='so' and os.environ['SERIES']=='fresh':
+   summary=p.locator('body').inner_text()
+   log('Somali final amounts', '$66.00' in summary,'9,780' in summary)
   (out/(prefix+'-ok.txt')).write_text('reached end')
  except Exception as e:
   log('flow stopped',prefix,type(e).__name__,[(Path(t.filename).name,t.lineno) for t in traceback.extract_tb(e.__traceback__)[:3]])
