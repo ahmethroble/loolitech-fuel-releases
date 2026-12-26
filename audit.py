@@ -95,7 +95,7 @@ def audit():
  approve(s)
  report(s,'morning')
  for person in [u,a]:
-  for name,call in [('chart',lambda:model('screen',person).chart_profit(day,day)),('cost',lambda:t.with_user(person).read(['opening_cost'])),('profit',lambda:model('screen',person).dashboard_data('today').get('approved_profit')),('write',lambda:model('check',person).set_money(s.id,'cash_slsh',1)),('approve',lambda:s.with_user(person).action_approve())]:
+  for name,call in [('premature',lambda:model('check',person).approve_night()),('chart',lambda:model('screen',person).chart_profit(day,day)),('cost',lambda:t.with_user(person).read(['opening_cost'])),('profit',lambda:model('screen',person).dashboard_data('today').get('approved_profit')),('write',lambda:model('check',person).set_money(s.id,'cash_slsh',1)),('approve',lambda:s.with_user(person).action_approve())]:
    try:
     with env.cr.savepoint():
      result=call()
@@ -120,6 +120,7 @@ def audit():
  report(n,'noon')
  totals('combined',54,54)
  if mode=='fresh':
+  (Path(os.environ['RUNNER_TEMP'])/'actions.json').write_text(json.dumps({k:env.ref('fuel_station.action_'+k).id for k in ('dashboard','check_tonight','corrections','money_costs')}))
   model('shift.type').create(dict(name='Browser',sequence=100))
   assign('Browser',u,p,None)
   env.cr.commit()

@@ -1,7 +1,7 @@
 from flow import flow
 from playwright.sync_api import sync_playwright
 from pathlib import Path
-import os,time,traceback,re
+import json,html,os,time,traceback,re
 out=Path(os.environ['OUT'])
 url='http://127.0.0.1:18069/web/login'
 def log(*a):
@@ -40,7 +40,16 @@ def test(login,lang):
   p.wait_for_timeout(2000)
   shot('home')
   if p.locator('input[name=password]:visible').count():raise ValueError('login failed')
+  for title in ['Start the 24-hour free trial','Bilow 24-saac oo tijaabo bilaash ah']:
+   if p.get_by_text(title,exact=True).count():
+    p.get_by_text(title,exact=True).first.click()
+    shot('trial')
   if lang=='en':flow(p,login,shot)
+  if login=='admin':
+   for key,action in json.loads((Path(os.environ['RUNNER_TEMP'])/'actions.json').read_text()).items():
+    p.goto('http://127.0.0.1:18069/odoo/action-'+str(action),timeout=40000)
+    p.wait_for_timeout(3000)
+    shot(key)
   (out/(prefix+'-ok.txt')).write_text('reached end')
  except Exception as e:
   log('flow stopped',prefix,type(e).__name__,[(Path(t.filename).name,t.lineno) for t in traceback.extract_tb(e.__traceback__)[:3]])
@@ -50,4 +59,10 @@ with sync_playwright() as pw:
  b=pw.chromium.launch(channel='msedge')
  lang=os.getenv('LANGUAGE_TEST','en')
  for login in ['WorkerOne','Counter','admin']:test(login,lang)
+ if lang=='en':
+  page=b.new_page(viewport={'width':1200,'height':720})
+  for title,prefixes in [('history',('delta ','debt ','FAIL ','linked remove history','linked undo history')),('figures',('received','both chart','corrected chart','STOP','FAIL','history ','waiting chart'))]:
+   lines=[l for l in (out/'fresh.txt').read_text(encoding='utf8').splitlines() if l.startswith(prefixes)]
+   page.set_content('<h2>Independent Windows audit | 0.1.36 | server trace</h2><pre style="white-space:pre-wrap;font:18px monospace">'+html.escape('\n'.join(lines))+'</pre>')
+   page.screenshot(path=out/(title+'.png'),full_page=True)
  b.close()

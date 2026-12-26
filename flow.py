@@ -11,7 +11,7 @@ def flow(p,login,shot):
   if field.input_value().replace(',','') not in (str(value),str(value)+'.00'):raise ValueError('input mismatch')
  def customer(key):
   p.locator('#sd_'+key+'_customer').fill('Customer One')
-  p.locator('.sd-menu li b').get_by_text('Customer One',exact=True).or_(p.locator('.sd-menu li b').filter(has_text='Customer One')).first.click()
+  p.locator('.sd-menu li b').filter(has_text='Customer One').first.click()
   shot(key+'Customer')
  if p.get_by_text('Start the 24-hour free trial',exact=True).count():press('Start the 24-hour free trial')
  if login=='WorkerOne':
@@ -21,6 +21,7 @@ def flow(p,login,shot):
   if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
   if p.get_by_text('Readings match, start shift').count():press('Readings match')
   if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
+  if p.get_by_text('Yes, start shift',exact=True).count():press('Yes, start shift')
   press('^End shift')
   fill('[id^=wend_]',1200)
   shot('meter')
@@ -28,6 +29,7 @@ def flow(p,login,shot):
   if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
   if p.get_by_text('Close shift',exact=True).count():press('^Close shift')
   if p.get_by_text('Yes, it is right').count():press('Yes, it is right')
+  if p.get_by_text('Yes, close shift',exact=True).count():press('Yes, close shift')
  elif login=='Counter':
   card=p.locator('article.sd-shiftcard').filter(has_text='Browser').first
   choice=card.locator('input[type=checkbox]')
@@ -42,11 +44,11 @@ def flow(p,login,shot):
   press('^Confirm$')
   press('Meters are right')
   customer('deyn')
-  p.get_by_label('Petrol',exact=True).first.click()
+  p.locator('.o_fuel_check_deyn [aria-label=Petrol]').click()
   fill('#sd_deyn_litres',10)
   p.locator('.o_fuel_check_deyn button[type=submit]').click()
   shot('credit')
-  press('Next:')
+  press('^Next:')
   customer('pay')
   p.get_by_role('radio',name='USD').first.click()
   p.get_by_role('radio',name='ZAAD').first.click()
@@ -54,10 +56,11 @@ def flow(p,login,shot):
   shot('allocation')
   p.locator('input[name=inside]').first.check()
   press('Add payment')
-  press('Next:')
+  press('^Next:')
   fill('#sd_money_cash_slsh',135000)
   shot('cash')
-  press('Next:')
+  press('^Next:')
+  if p.locator('#sd_note:visible').count():p.locator('#sd_note').fill('Checked')
   press('Shift checked')
   for box in p.locator('input[id^=sd_tick_]').all():
    if box.is_visible() and box.is_enabled() and not box.is_checked():box.check()

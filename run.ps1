@@ -68,10 +68,12 @@ foreach($build in '0.1.35','0.1.36'){
   $web=Start-Process $py -ArgumentList (@('odoo-bin','server','-d','clean','--db-filter=^clean$')+$common) -PassThru -NoNewWindow
   & python "$env:TESTROOT\browser.py"
   "exec(open(r'$env:TESTROOT\language.py').read())" | & $py odoo-bin shell @common -d $db --no-http
+  Stop-Process -Id $web.Id -Force
+  $web=Start-Process $py -ArgumentList (@('odoo-bin','server','-d','clean','--db-filter=^clean$')+$common) -PassThru -NoNewWindow
   $env:LANGUAGE_TEST='so'
   & python "$env:TESTROOT\browser.py"
   Stop-Process -Id $web.Id -Force
-  if(!(Test-Path "$env:OUT\enCounter-ok.txt")){throw 'Browser incomplete'}
+  $incomplete=!(Test-Path "$env:OUT\enCounter-ok.txt")
  }
  & python "$env:TESTROOT\print_checks.py"
  popd
@@ -79,3 +81,6 @@ foreach($build in '0.1.35','0.1.36'){
  if($LASTEXITCODE){throw 'stop'}
 }
 if(!(Test-Path "$env:OUT\$mode-ok.txt")){throw 'Incomplete checks'}
+
+if($incomplete){throw 'Browser incomplete'}
+if(Select-String -Path "$env:OUT\$mode.txt" -Pattern '^(FAIL|STOP)'){throw 'Audit discrepancies'}

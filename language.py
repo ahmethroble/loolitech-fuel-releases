@@ -4,3 +4,4 @@ if env['res.lang'].search([('code','=','so_SO')]):
  env.cr.commit()
  print('Somali selected')
 else:print('No active Somali language')
+print([(u.login,u.lang) for u in users])
