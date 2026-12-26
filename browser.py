@@ -52,6 +52,18 @@ def test(login,lang):
     p.wait_for_timeout(2200)
     shot(key)
     if key=='costs':
+     dates=p.locator('.fm-range input')
+     if dates.count()==2:
+      start=dates.first
+      end=dates.last.input_value()
+      start.click()
+      start.fill(end)
+      start.press('Enter')
+      start.press('Tab')
+      p.locator('.fm-title h1').click()
+      p.wait_for_timeout(2000)
+      shot('oneDay')
+      log('range',lang,start.input_value(),dates.last.input_value())
      period=p.get_by_text('Today' if lang=='en' else 'Maanta',exact=True).first
      if period.is_visible():
       period.click()
@@ -87,6 +99,11 @@ with sync_playwright() as pw:
  for login in (['admin'] if os.environ['SERIES']=='reconciliation' else ['WorkerOne','Counter','admin']):test(login,lang)
  if lang=='en':
   page=b.new_page(viewport={'width':1200,'height':720})
+  for tag in ['singleusd5','singleusd10','singleslsh5','singleslsh10','corrected','linkedMorning','reverse']:
+   item=out/('fresh'+tag+'mail.txt')
+   if item.exists():
+    page.set_content('<h2>Prepared owner email | extracted text | '+tag+'</h2><p style="font:24px/1.8 sans-serif;max-width:800px">'+html.escape(item.read_text(encoding='utf8'))+'</p>')
+    page.screenshot(path=item.with_suffix('.png'))
   for title,prefixes in [('history',('delta ','debt ','FAIL ','linked remove history','linked undo history')),('figures',('received','both chart','corrected chart','STOP','FAIL','corrected status','history ','waiting chart'))]:
    lines=[l for l in (out/'fresh.txt').read_text(encoding='utf8').splitlines() if l.startswith(prefixes)]
    page.set_content('<h2>Independent Windows audit | 0.1.36 | server trace</h2><pre style="white-space:pre-wrap;font:18px monospace">'+html.escape('\n'.join(lines))+'</pre>')
