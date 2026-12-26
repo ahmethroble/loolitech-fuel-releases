@@ -18,7 +18,7 @@ def stock():
 def snap(tag):
  env.flush_all()
  data=[stock(),[(s.name,s.state,s.expected,s.actual,s.difference,s.usd_rate) for s in model('session').search([])],[(p.name,p.owes_usd,p.advance_usd) for p in model('customer').search([])],screen.dashboard_data('today')['approved_profit']]
- say(tag,data)
+ say(tag,data,'estimate',screen.dashboard_data('today').get('worked_profit'),'chart',screen.chart_profit(day,day))
  return data
 def checked(s):
  for p in s.period_ids: check.confirm_meter(p.id,p._meter_signature())
@@ -66,9 +66,11 @@ def audit():
  env.cr.commit()
  model('rate').create(dict(day=day,usd_rate=13500))
  t=model('tank').create(dict(name='Petrol',capacity=25000,opening_stock=10000,opening_cost=0.7,fuel_type='petrol'))
- p=model('pump').create(dict(name='Petrol',tank_id=t.id,current_price=13500,initial_meter=1000))
+ p=model('pump').create(dict(name='Petrol',tank_id=t.id,initial_meter=1000))
+ model('price.change').create(dict(pump_id=p.id,new_price=13500,reading=1000,reason='Opening')).action_apply()
  x,y=model('customer').create([dict(name='Customer '+i) for i in ['One','Two']])
  env.cr.commit()
+ say('languages',env['res.lang'].search([]).mapped('code'))
  if mode=='fresh':variants(u,w,p,x)
  s=assign('Morning',u,p,1100)
  n=assign('Noon',w,p,1180)
@@ -81,7 +83,7 @@ def audit():
  approve(s)
  report(s,'morning')
  for person in [u,a]:
-  for name,call in [('profit',lambda:model('screen',person).dashboard_data('today').get('approved_profit')),('write',lambda:model('check',person).set_money(s.id,'cash_slsh',1)),('approve',lambda:s.with_user(person).action_approve())]:
+  for name,call in [('chart',lambda:model('screen',person).chart_profit(day,day)),('cost',lambda:t.with_user(person).read(['opening_cost'])),('profit',lambda:model('screen',person).dashboard_data('today').get('approved_profit')),('write',lambda:model('check',person).set_money(s.id,'cash_slsh',1)),('approve',lambda:s.with_user(person).action_approve())]:
    try:
     with env.cr.savepoint():
      result=call()
@@ -93,14 +95,20 @@ def audit():
  check.add_payment(n.id,x.id,'slsh',135000,'zaad')
  r=model('repayment').search([('session_id','=',n.id)],limit=1)
  for tag,op,owed in [('pay',lambda:None,0),('remove',lambda:check.remove_line('payment',r.id),10),('undo',lambda:check.undo_remove('payment',r.id),0),('rerate',lambda:check.set_shift_rate(n.id,15000,'Exchange correction'),1),('restore',lambda:check.set_shift_rate(n.id,13500,'Original rate'),0)]:
+  before=set(s.correction_ids.ids)
   op()
+  s.invalidate_recordset()
+  say('delta',tag,[(r.what,r.why) for r in s.correction_ids if r.id not in before])
   snap(tag)
   compare(tag,x.owes_usd,owed)
+  compare(tag+' variance',n.difference,0)
+  compare(tag+' approved history',bool(set(s.correction_ids.ids)-before),True) if tag!='pay' else None
   say('debt',owed,x.owes_usd,'history',model('correction').search([('session_id','=',s.id)]).mapped('what'))
  approve(n)
  report(n,'noon')
  totals('combined',54,54)
  if mode=='fresh':
+  model('shift.type').create(dict(name='Browser',sequence=100))
   assign('Browser',u,p,None)
   env.cr.commit()
  (out/(mode+'-ok.txt')).write_text('completed')

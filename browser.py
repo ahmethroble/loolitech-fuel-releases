@@ -1,32 +1,50 @@
 from flow import flow
 from playwright.sync_api import sync_playwright
 from pathlib import Path
-import os,time
+import os,time,traceback,re
 out=Path(os.environ['OUT'])
 url='http://127.0.0.1:18069/web/login'
-with sync_playwright() as pw:
- b=pw.chromium.launch(channel='msedge')
- for login in ['WorkerOne','Counter','admin']:
-  p=b.new_page()
-  p.on('pageerror',lambda e:print('browser error',type(e).__name__))
+def log(*a):
+ with (out/'events.txt').open('a',encoding='utf8') as stream:print(*a,file=stream)
+def safe(t):
+ return t.replace(os.environ['AUTH'],'[redacted]')[:4000]
+def test(login,lang):
+ global p,idx
+ p=b.new_page(viewport={'width':1440,'height':960})
+ p.set_default_timeout(12000)
+ idx=0
+ prefix=lang+login
+ def shot(label):
+  global idx
+  idx+=1
+  p.wait_for_timeout(900)
+  base=prefix+str(idx).zfill(2)+label
+  p.screenshot(path=out/(base+'.png'),mask=[p.locator('input[type=password]')])
+  (out/(base+'.txt')).write_text(safe(p.locator('body').inner_text()),encoding='utf8')
+  log(base,p.locator('html').get_attribute('lang'),p.evaluate("""() => Array.from(document.querySelectorAll('button,label,h1,h2,th')).filter(e=>e.offsetWidth && e.clientWidth && e.scrollWidth>e.clientWidth+3).map(e=>e.innerText.slice(0,60)).slice(0,10)"""))
+ p.on('pageerror',lambda e:log('error',prefix,safe(str(e).splitlines()[0])[:160]))
+ p.on('response',lambda r:log('http',r.status,r.url.split('?')[0][:90]) if r.status>=400 else None)
+ try:
   for i in range(25):
    try:
     p.goto(url,timeout=60000)
     break
    except Exception:time.sleep(2)
-  def shot(label):
-   p.wait_for_timeout(2500)
-   p.screenshot(path=out/(login+label+'.png'))
-   (out/(login+label+'.txt')).write_text(p.locator('body').inner_text()[:3500],encoding='utf8')
   shot('login')
   p.locator('input[name=login]').fill(login)
   p.locator('input[name=password]').fill(os.environ['AUTH']+login)
   p.locator('button[type=submit]').first.click()
-  p.wait_for_timeout(5000)
+  p.wait_for_timeout(5500)
   shot('home')
-  try:flow(p,login,shot)
-  except Exception as e:
-   print('flow stopped',login,type(e).__name__,e.__traceback__.tb_next.tb_lineno)
-   shot('stopped')
-  p.close()
+  if p.locator('input[name=password]:visible').count():raise ValueError('login failed')
+  if lang=='en':flow(p,login,shot)
+  (out/(prefix+'-ok.txt')).write_text('reached end')
+ except Exception as e:
+  log('flow stopped',prefix,type(e).__name__,[(Path(t.filename).name,t.lineno) for t in traceback.extract_tb(e.__traceback__)[:3]])
+  shot('stopped')
+ finally:p.close()
+with sync_playwright() as pw:
+ b=pw.chromium.launch(channel='msedge')
+ lang=os.getenv('LANGUAGE_TEST','en')
+ for login in ['WorkerOne','Counter','admin']:test(login,lang)
  b.close()

@@ -67,7 +67,11 @@ foreach($build in '0.1.35','0.1.36'){
  if(!$both){
   $web=Start-Process $py -ArgumentList (@('odoo-bin','server','-d','clean','--db-filter=^clean$')+$common) -PassThru -NoNewWindow
   & python "$env:TESTROOT\browser.py"
+  "exec(open(r'$env:TESTROOT\language.py').read())" | & $py odoo-bin shell @common -d $db --no-http
+  $env:LANGUAGE_TEST='so'
+  & python "$env:TESTROOT\browser.py"
   Stop-Process -Id $web.Id -Force
+  if(!(Test-Path "$env:OUT\enCounter-ok.txt")){throw 'Browser incomplete'}
  }
  popd
  & "$pg\pg_ctl.exe" -D $cluster -m fast -w stop
