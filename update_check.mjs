@@ -1,5 +1,7 @@
 // The person's part of an update, in the real app on GitHub's Windows: at the station (Station tools), or from afar (the
 // station's web page over its own address). Invented station. node update_check.mjs <asked|afar> <station port> <new version>
+import http from 'node:http';
+import { readdirSync } from 'node:fs';
 const [way, port, wanted] = process.argv.slice(2);
 const base = `http://127.0.0.1:${port}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,13 +16,50 @@ async function until(what, seconds, fn) {
 
 // ---- the web page's calls, as the station's Administrator
 let cookie = '';
+const plain = (path, body, type) => new Promise((done, bad) => {
+  const headers = { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body || '') };
+  if (cookie) headers.Cookie = cookie;
+  const q = http.request(base + path, { method: body ? 'POST' : 'GET', headers }, (r) => {
+    let text = '';
+    r.setEncoding('utf8').on('data', (d) => { text += d; }).on('end', () => {
+      const set = (r.headers['set-cookie'] || []).filter((c) => c.startsWith('session_id=')).at(-1);
+      if (set) cookie = set.split(';')[0];
+      done({ status: r.statusCode, to: r.headers.location, text });
+    });
+  });
+  q.on('error', bad);
+  q.end(body);
+});
 async function rpc(path, params) {
-  const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params }) });
-  const set = r.headers.getSetCookie().find((c) => c.startsWith('session_id='));
-  if (set) cookie = set.split(';')[0];
-  const j = await r.json();
+  const j = JSON.parse((await plain(path, JSON.stringify({ jsonrpc: '2.0', method: 'call', params }), 'application/json')).text);
   if (j.error) throw new Error(j.error.data?.message || j.error.message);
   return j.result;
+}
+// Run 2 lost the sign-in straight after it was given. Try each way by itself and say what the station does with it.
+const who = { db: 'loolitech_fuel', login: 'admin', password: 'admin' };
+const kept = () => { try { const d = `${process.env.LOCALAPPDATA}/com.loolitech.fuel/filestore-root/sessions`; return readdirSync(d, { recursive: true }).filter((f) => f.length > 80).length; } catch (e) { return e.code; } };
+async function ways() {
+  const good = {};
+  const still = async (way) => { try { await state(); good[way] = cookie; return 'kept'; } catch (e) { return e.message; } };
+  const f = await fetch(base + '/web/session/authenticate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: who }) });
+  const all = f.headers.getSetCookie().filter((c) => c.startsWith('session_id='));
+  cookie = all[0]?.split(';')[0] || '';
+  say(`fetch: ${all.length} cookies, the same: ${new Set(all.map((c) => c.split(';')[0])).size === 1}, sign-in files ${kept()}`);
+  const g = await fetch(base + '/web/dataset/call_kw/fuel.app.update/state', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: { model: 'fuel.app.update', method: 'state', args: [false], kwargs: {} } }) });
+  const j = await g.json();
+  say('fetch, then fetch:', j.error ? j.error.data?.message : 'kept');
+  say('fetch, then a plain call:', await still('fetch'));
+  cookie = '';
+  await rpc('/web/session/authenticate', who);
+  say('a plain sign-in:', await still('plain'), 'sign-in files', kept());
+  // As a person: the sign-in page's own form.
+  cookie = '';
+  const page = (await plain('/web/login', '', 'text/html')).text;
+  const csrf = page.match(/name="csrf_token" value="([^"]+)"/)?.[1] || '';
+  const r = await plain('/web/login', new URLSearchParams({ csrf_token: csrf, login: who.login, password: who.password }).toString(), 'application/x-www-form-urlencoded');
+  say(`the sign-in page: ${r.status} to ${r.to},`, await still('page'));
+  must(!!good.page, 'a person who signs in on the page stays signed in');
+  cookie = good.page;
 }
 const call = (model, method, ...args) => rpc(`/web/dataset/call_kw/${model}/${method}`, { model, method, args, kwargs: {} });
 const state = (look = false) => call('fuel.app.update', 'state', look);
@@ -29,9 +68,9 @@ let camera;
 async function photos(on) {
   clearInterval(camera);
   if (!on) return say('the photos are finished (the station waits 90 seconds more)');
-  const sign = () => call('fuel.screen', 'camera_open', 'check-camera').catch(() => {});
+  const sign = () => call('fuel.screen', 'camera_open', 'check-camera');
   await sign();
-  camera = setInterval(sign, 20000);
+  camera = setInterval(() => sign().catch(() => {}), 20000);
   say('somebody is taking photos');
 }
 
@@ -76,6 +115,7 @@ async function asked() {
   await look(`document.getElementById('install-update').click()`);
   await until('waiting for the photos', 600, async () => {
     const t = await text('update-status');
+    if (t === undefined) throw new Error('the app closed without waiting for the photos');
     note(t.replace(/[\d.,]+/g, '#'));
     if (/failed|was not|did not|could not|is not /i.test(t)) throw new Error(t);
     return t.includes('Someone is taking photos');
@@ -122,8 +162,7 @@ async function afar() {
 }
 
 try {
-  const who = await rpc('/web/session/authenticate', { db: 'loolitech_fuel', login: 'admin', password: 'admin' });
-  must(!!who.uid, 'signed in as the Administrator of the invented station');
+  await ways();
   await (way === 'afar' ? afar() : asked());
   say('ok: the app closed for the installer; shown on the way:', seen.join(' | '));
   process.exit(0);
