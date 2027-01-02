@@ -16,13 +16,15 @@ async function until(what, seconds, fn) {
 
 // ---- the web page's calls, as the station's Administrator
 let cookie = '';
+// The app gives Odoo's cookie its own name (standalone/tally_policy.py), so two Odoo programs on one computer do not clash.
+const SIGNED_IN = /^(loolitech_fuel_session|session_id)=/;
 const plain = (path, body, type) => new Promise((done, bad) => {
   const headers = { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body || '') };
   if (cookie) headers.Cookie = cookie;
   const q = http.request(base + path, { method: body ? 'POST' : 'GET', headers }, (r) => {
     let text = '';
     r.setEncoding('utf8').on('data', (d) => { text += d; }).on('end', () => {
-      const set = (r.headers['set-cookie'] || []).filter((c) => c.startsWith('session_id=')).at(-1);
+      const set = (r.headers['set-cookie'] || []).filter((c) => SIGNED_IN.test(c)).at(-1);
       if (set) cookie = set.split(';')[0];
       done({ status: r.statusCode, to: r.headers.location, text });
     });
@@ -35,14 +37,14 @@ async function rpc(path, params) {
   if (j.error) throw new Error(j.error.data?.message || j.error.message);
   return j.result;
 }
-// Run 2 lost the sign-in straight after it was given. Try each way by itself and say what the station does with it.
+// Each way to sign in by itself, and what the station does with it.
 const who = { db: 'loolitech_fuel', login: 'admin', password: 'admin' };
 const kept = () => { try { const d = `${process.env.LOCALAPPDATA}/com.loolitech.fuel/filestore-root/sessions`; return readdirSync(d, { recursive: true }).filter((f) => f.length > 80).length; } catch (e) { return e.code; } };
 async function ways() {
   const good = {};
   const still = async (way) => { try { await state(); good[way] = cookie; return 'kept'; } catch (e) { return e.message; } };
   const f = await fetch(base + '/web/session/authenticate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: who }) });
-  const all = f.headers.getSetCookie().filter((c) => c.startsWith('session_id='));
+  const all = f.headers.getSetCookie().filter((c) => SIGNED_IN.test(c));
   cookie = all[0]?.split(';')[0] || '';
   say(`fetch: ${all.length} cookies, the same: ${new Set(all.map((c) => c.split(';')[0])).size === 1}, sign-in files ${kept()}`);
   const g = await fetch(base + '/web/dataset/call_kw/fuel.app.update/state', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: { model: 'fuel.app.update', method: 'state', args: [false], kwargs: {} } }) });
