@@ -168,6 +168,11 @@ s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
   Expand-Archive app-before.zip before
   Copy-Item before\loolitech-fuel.exe $exe -Force
   if ((Version) -notmatch "^$([regex]::Escape($Before))") { throw "Not the program with the number before: $(Version)" }
+  # Windows must list that version as installed, as on a real station: otherwise the app rightly waits for an
+  # installer that did not finish (reopen.rs, wait_until_installed).
+  $listed = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\LooliTech Fuel'
+  if ((Get-ItemProperty $listed).DisplayVersion -ne $New) { throw 'The installer did not list its version' }
+  Set-ItemProperty $listed DisplayVersion $Before
   # The window's debugging port, for the clicks (not in the new version: Windows opens that one).
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-allow-origins=*'
   Start-Process $exe
@@ -215,6 +220,7 @@ s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
   if ((WaitState 'window' 240) -ne 'window') { throw "LooliTech Fuel is $(State) after the update" }
   OneWindow "updated, $Way"
   if ((Version) -notmatch "^$([regex]::Escape($New))") { throw "Not the new version: $(Version)" }
+  if ((Get-ItemProperty $listed).DisplayVersion -ne $New) { throw 'Windows still lists the version before' }
   WaitStation "updated, $Way" 400
   if ((Sql "select value from ir_config_parameter where key='check.kept'") -ne 'yes') { throw 'Station data lost' }
   if ((Outcome).error) { throw "Outcome: $((Outcome).error)" }
