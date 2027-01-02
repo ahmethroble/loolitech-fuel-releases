@@ -202,5 +202,22 @@ deal=W('fuel.debt.payer',{'customer_id':c8.id,'payer_id':c7.id,'litres':80,'date
 is_('one line can be picked, with what is still owed of it',1,[(l.usd,l.can_move) for l in m.line_ids]==[('92.60',True)]); move(); fresh(); is_('80 L credited: Eight keeps $',1.07,c8.owes_usd); is_('Seven: 41.52 + 91.53',133.05,c7.owes_usd)
 is_('the approved shift and its line are the same to the last value',1,stored()==was); is_('the month of Eight is full',0,deal.sudo()._left(today)); is_('last line of the statement of Eight',1.07,c8.sudo()._usd_statement_lines()[-1]['owes'])
 move(True,'Wrong customer'); fresh(); is_('moved back: Eight owes $',92.60,c8.owes_usd); is_('moved back: Seven owes $',41.52,c7.owes_usd); is_('and the shift is still the same',1,stored()==was)
+# 0.1.50: pay recorded by itself, each day or at the end of the month. The day is moved forward here; the profit must not move.
+import calendar; from datetime import timedelta; from unittest.mock import patch
+Lic=type(env['fuel.license']); lic=env['fuel.license']._status()
+def job(day,state='valid'):  # the licence follows the same clock, so its state is given here
+    with patch.object(type(env['fuel.price.plan']),'_station_today',lambda *a,**k: day), patch.object(Lic,'_status',lambda *a,**k: dict(lic,state=state)): env['fuel.staff.pay'].sudo()._cron_record_pay()
+    fresh()
+net=lambda: env['report.fuel_station.report_profit_loss'].with_user(adm)._profit_loss(today,today)['net_usd']; D=lambda n: today+timedelta(days=n); pays=env['fuel.money'].with_user(adm)
+w1=W('fuel.staff.pay',{'user_id':att.id,'kind':'daily','currency':'usd','amount':5,'date_from':today}); w2=W('fuel.staff.pay',{'user_id':att2.id,'kind':'daily','currency':'usd','amount':4,'date_from':today}); got=lambda w: w.sudo().entry_ids.sorted(lambda e:(e.day,e.id)); fresh(); p0=net()
+job(D(1)); is_('by hand is the default: nothing is recorded by itself',0,len(got(w1)+got(w2)))
+refused('accountant chooses automatic pay',lambda: env['fuel.money'].with_user(acct).payout_save(w1.id,'daily','cash')); refused('the choice written past the page',lambda: w1.write({'payout':'daily'}))
+pays.payout_save(w1.id,'daily','zaad'); pays.payout_save(w2.id,'month','cash'); job(today); is_('the day is not over: no payment yet',0,len(got(w1)))
+job(D(1)); job(D(1)); is_('day one: one payment, the second run adds nothing',1,len(got(w1))); is_('it is $',5,got(w1).amount); is_('marked as automatic, from ZAAD',1,got(w1).auto and got(w1).method=='zaad')
+job(D(4)); is_('the app was closed three days: four payments',4,len(got(w1))); is_('together $',20,sum(got(w1).mapped('amount'))); is_('the day profit did not move',p0,net())
+end=today.replace(day=calendar.monthrange(today.year,today.month)[1]); job(end); is_('end of the month: nothing before the month is over',0,len(got(w2)))
+job(end+timedelta(days=1),'readonly'); is_('a station without a licence records nothing',0,len(got(w2)))
+job(end+timedelta(days=1)); n=(end-today).days+1; is_('one payment for the month',1,len(got(w2))); is_('$4 x the days of the month that were worked',4*n,sum(got(w2).mapped('amount'))); is_('profit still the same',p0,net())
+is_('the hourly job is in the station and on',1,env.ref('fuel_station.cron_record_pay').active)
 is_('no email was sent or queued',0,env['mail.mail'].sudo().search_count([]))
-env.cr.rollback(); print('RES TOTAL ok',ok,'wrong',bad); print('MONEY CHECK OK' if ok==208 and not bad else 'MONEY CHECK FAILED')
+env.cr.rollback(); print('RES TOTAL ok',ok,'wrong',bad); print('MONEY CHECK OK' if ok==224 and not bad else 'MONEY CHECK FAILED')
