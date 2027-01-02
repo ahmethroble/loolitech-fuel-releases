@@ -259,6 +259,7 @@ s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
   if (!(Test-Path "$data\pgdata\PG_VERSION")) { throw 'Uninstalling removed the station' }
   Say 'uninstalled: the program and its task are gone, the station is kept'
   Say 'ALL OK'
+  exit 0  # not the code of the last question to Windows (the task is gone = 1)
 } catch {
   Shot 'failed'
   Write-Host "FAILED: $_ $($_.InvocationInfo.PositionMessage)"
