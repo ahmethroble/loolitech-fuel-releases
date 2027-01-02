@@ -1,0 +1,13 @@
+{
+  "version": "0.1.51",
+  "pub_date": "2027-01-02T11:41:04+00:00",
+  "notes": "LooliTech Fuel 0.1.51",
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://github.com/ahmethroble/loolitech-fuel-releases/releases/download/loolitech-fuel-v0.1.51/LooliTech-Fuel-0.1.51-Windows-x64-Setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUSE9QRnE1QjI4bGpIL1V5czVJM0FueUlZdlVzN1djL3BJcnRtbG1pZVhnRG1kazFaWkRqNDZ5RzNRTVJFYkg5dkhnVmREWFJwZFlWcnU3SjQxeHM1L29qbE5maVl2OEFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODkwMDI5CWZpbGU6TG9vbGlUZWNoIEZ1ZWxfMC4xLjUxX3g2NC1zZXR1cC5leGUKWHVscitOK1Z0aTBTS3E3RlNsYXNOSWN0aWZnV2NFU0o5QmFMTVVzcUFMM0tWaldFODRGYjgvQkFqMUdGMWhES29xUG5LTkRZUHRMaEJkd2E4UGdLQ0E9PQo=",
+      "sha256": "bc040a37fe9c08b6daa89319368a157743802f6e7c4ee663c9738053c3356395",
+      "sizeBytes": 361424742
+    }
+  }
+}
